@@ -978,7 +978,12 @@ export class CheckoutSession {
     const { cwd, requestId } = msg;
 
     try {
-      await pushCurrentBranch(cwd, undefined, await this.resolveGitMutationEnvironment(cwd));
+      await pushCurrentBranch(
+        cwd,
+        undefined,
+        { paseoHome: this.paseoHome, worktreesRoot: this.worktreesRoot },
+        await this.resolveGitMutationEnvironment(cwd),
+      );
       await this.gitMutation.notifyGitMutation(cwd, "push", { invalidateForge: true });
       this.host.emit({
         type: "checkout_push_response",

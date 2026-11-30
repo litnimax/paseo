@@ -196,6 +196,18 @@ function makeStreamReducerEvent(
   };
 }
 
+function receiveSteer() {
+  return processAgentStreamEvents({
+    events: [
+      makeStreamReducerEvent(makeAssistantTimelineEvent("with the uncommit", "m1"), 2),
+      makeStreamReducerEvent(makeTimelineEvent("keep going", "user_message"), 3),
+    ],
+    currentTail: [],
+    currentHead: [],
+    currentCursor: { epoch: "epoch-1", startSeq: 1, endSeq: 1 },
+  });
+}
+
 function makeAssistantItem(
   text: string,
   id = `assistant-${text.length}`,
@@ -1780,6 +1792,52 @@ describe("processTimelineResponse", () => {
     ]);
   });
 
+  it.each([
+    { source: "live prefix", text: "with the uncommit", seq: 2 },
+    { source: "earlier projected page", text: "with the uncommitted changes.", seq: 4 },
+  ])("reuses the assistant row from the $source across a steer", ({ text, seq }) => {
+    const live = receiveSteer();
+    const result = processTimelineResponse({
+      ...baseTimelineInput,
+      currentTail: [
+        {
+          ...makeAssistantItem(text, "m1"),
+          messageId: "m1",
+          timelineCursor: { epoch: "epoch-1", seq },
+        },
+        ...live.tail.slice(1),
+      ],
+      currentHead: live.head,
+      currentCursor: live.cursor ?? undefined,
+      payload: {
+        ...baseTimelineInput.payload,
+        direction: "after",
+        epoch: "epoch-1",
+        startCursor: { seq: 4 },
+        endCursor: { seq: 4 },
+        entries: [
+          {
+            ...makeTimelineEntry(2, "with the uncommitted changes.", "assistant_message", 4),
+            sourceSeqRanges: [
+              { startSeq: 2, endSeq: 2 },
+              { startSeq: 4, endSeq: 4 },
+            ],
+            item: {
+              type: "assistant_message",
+              text: "with the uncommitted changes.",
+              messageId: "m1",
+            },
+          },
+        ],
+      },
+    });
+
+    expect([...result.tail, ...result.head]).toMatchObject([
+      { kind: "assistant_message", text: "with the uncommitted changes.", messageId: "m1" },
+      { kind: "user_message", text: "keep going" },
+    ]);
+  });
+
   it("keeps a tail submitted prompt before a reconciled live assistant head", () => {
     const prompt = makeSubmittedUserMessage("new prompt", "submitted-new-prompt");
 
@@ -2437,7 +2495,63 @@ describe("processTimelineResponse", () => {
         .map((item) => ({ id: item.id, messageId: item.messageId })),
     ).toEqual([
       { id: "local-prompt", messageId: undefined },
-      { id: "remote-prompt", messageId: "remote-prompt" },
+      { id: "remote-client-prompt", messageId: "remote-prompt" },
+    ]);
+  });
+
+  it("assigns unique row ids when batched user messages share a provider messageId", () => {
+    const sharedProviderMessageId = "9ffc3d6e-f0ff-4005-8675-e76e9c5eb5a8";
+    const result = processTimelineResponse({
+      ...baseTimelineInput,
+      isInitializing: true,
+      hasActiveInitDeferred: true,
+      initRequestDirection: "tail",
+      payload: {
+        ...baseTimelineInput.payload,
+        direction: "tail",
+        epoch: "epoch-1",
+        startCursor: { seq: 1 },
+        endCursor: { seq: 2 },
+        entries: [
+          {
+            ...makeTimelineEntry(1, "first queued prompt", "user_message"),
+            item: {
+              type: "user_message",
+              text: "first queued prompt",
+              messageId: sharedProviderMessageId,
+              clientMessageId: "client-queued-1",
+            },
+          },
+          {
+            ...makeTimelineEntry(2, "second direct prompt", "user_message"),
+            item: {
+              type: "user_message",
+              text: "second direct prompt",
+              messageId: sharedProviderMessageId,
+              clientMessageId: "client-direct-2",
+            },
+          },
+        ],
+      },
+    });
+
+    expect(
+      result.tail.map((item) =>
+        item.kind === "user_message"
+          ? { id: item.id, clientMessageId: item.clientMessageId, messageId: item.messageId }
+          : null,
+      ),
+    ).toEqual([
+      {
+        id: "client-queued-1",
+        clientMessageId: "client-queued-1",
+        messageId: sharedProviderMessageId,
+      },
+      {
+        id: "client-direct-2",
+        clientMessageId: "client-direct-2",
+        messageId: sharedProviderMessageId,
+      },
     ]);
   });
 
@@ -3834,7 +3948,7 @@ describe("processAgentStreamEvent", () => {
     expect(result.sideEffects).toEqual([]);
   });
 
-  it("drops timeline event with epoch mismatch", () => {
+  it("requests authoritative recovery when a live row has a different epoch", () => {
     const existingCursor: TimelineCursor = {
       epoch: "epoch-1",
       startSeq: 1,
@@ -3852,7 +3966,9 @@ describe("processAgentStreamEvent", () => {
     expect(result.cursorChanged).toBe(false);
     expect(result.changedTail).toBe(false);
     expect(result.changedHead).toBe(false);
-    expect(result.sideEffects).toEqual([]);
+    expect(result.sideEffects).toEqual([
+      { type: "catch_up", cursor: { epoch: "epoch-1", endSeq: 5 } },
+    ]);
   });
 
   it("resets visible timeline when a new epoch starts at seq 1", () => {
@@ -3975,6 +4091,22 @@ describe("processAgentStreamEvent", () => {
 });
 
 describe("processAgentStreamEvents", () => {
+  it("keeps a live reply in one row across a steer", () => {
+    const live = receiveSteer();
+    const result = processAgentStreamEvents({
+      events: [makeStreamReducerEvent(makeAssistantTimelineEvent("ted changes.", "m1"), 4)],
+      currentTail: live.tail,
+      currentHead: live.head,
+      currentCursor: live.cursor ?? undefined,
+    });
+
+    expect(result.tail).toEqual([]);
+    expect(result.head).toMatchObject([
+      { kind: "assistant_message", text: "with the uncommitted changes.", messageId: "m1" },
+      { kind: "user_message", text: "keep going" },
+    ]);
+  });
+
   it("coalesces contiguous assistant stream events into one head update and final cursor", () => {
     const result = processAgentStreamEvents({
       events: [
