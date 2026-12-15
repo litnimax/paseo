@@ -1,11 +1,18 @@
-import { useCallback, useMemo, useState, type MutableRefObject, type ReactElement } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type MutableRefObject,
+  type ReactElement,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { FolderPlus } from "lucide-react-native";
+import FolderPlus from "lucide-react-native/icons/folder-plus";
 import type { GestureType } from "react-native-gesture-handler";
 import { AdaptiveRenameModal } from "@/components/rename-modal";
-import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
+import { SidebarShowMoreLink } from "@/components/sidebar/sidebar-group-link";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { SidebarTreeIndent } from "@/components/sidebar/sidebar-tree-indent";
 import { SidebarWorkspaceBranch } from "@/components/sidebar/workspace-branch";
@@ -38,6 +45,7 @@ import {
   buildPinnedTree,
   flattenPinnedWorkspaceKeys,
   resolvePinnedDrop,
+  visiblePinnedWorkspaceKeys,
   type PinnedDragItem,
   type PinnedDropTarget,
   type PinnedTreeNode,
@@ -59,6 +67,8 @@ export interface PinnedSectionProps<T extends PinnedWorkspace> {
   selection: ActiveWorkspaceSelection | null;
   /** Handoff ancestry, so a pinned handoff nests under its pinned parent. */
   parentKeys: WorkspaceParentKeys;
+  /** Range selection reads the committed rows synchronously without subscribing to each row. */
+  visibleWorkspaceKeysRef: MutableRefObject<readonly string[]>;
   parentGestureRef?: MutableRefObject<GestureType | undefined>;
   dragGestureHostActive?: boolean;
 }
@@ -78,6 +88,7 @@ export function PinnedSection<T extends PinnedWorkspace>({
   onReorder,
   selection,
   parentKeys,
+  visibleWorkspaceKeysRef,
   parentGestureRef,
   dragGestureHostActive,
 }: PinnedSectionProps<T>) {
@@ -89,6 +100,9 @@ export function PinnedSection<T extends PinnedWorkspace>({
     (state) => state.folderIdByWorkspaceKey,
   );
   const collapsedFolderIds = useSidebarPinnedFoldersStore((state) => state.collapsedFolderIds);
+  const collapsedWorkspaceTreeKeys = useSidebarCollapsedSectionsStore(
+    (state) => state.collapsedWorkspaceTreeKeys,
+  );
   const [dialog, setDialog] = useState<FolderNameDialog | null>(null);
 
   const tree = useMemo(
@@ -109,10 +123,11 @@ export function PinnedSection<T extends PinnedWorkspace>({
   // The section owns the reveal so a drop that remounts the rows it moved keeps it.
   const [rootExpanded, setRootExpanded] = useState(false);
   const toggleExpanded = useCallback(() => setRootExpanded((current) => !current), []);
-  const { leadingItem, visibleItems, canToggle } = useLimitedSidebarGroup({
+  const { leadingItem, visibleItems, canToggle, hiddenCount } = useLimitedSidebarGroup({
     items: rootWorkspaces,
     selection,
     expanded: rootExpanded,
+    collapsed,
     containsSelection: workspaceTreeRootHasSelection,
   });
 
@@ -143,6 +158,10 @@ export function PinnedSection<T extends PinnedWorkspace>({
   const handleCreateRootFolder = useCallback(
     () => setDialog({ kind: "create", parentId: null }),
     [],
+  );
+  const newFolderAction = useMemo(
+    () => <NewFolderButton onPress={handleCreateRootFolder} />,
+    [handleCreateRootFolder],
   );
   const folderActions = useMemo<PinnedFolderActions>(
     () => ({
@@ -175,6 +194,32 @@ export function PinnedSection<T extends PinnedWorkspace>({
   );
   const reorderRoot = useReorderRoots<T>(onReorder);
   const renderRoot = useRenderPinnedRoot(renderWorkspaceRow, 0);
+  const collapsedSelection = collapsed
+    ? workspaces.find(
+        (workspace) =>
+          workspace.serverId === selection?.serverId &&
+          workspace.workspaceId === selection?.workspaceId,
+      )
+    : null;
+
+  const visibleKeys = useMemo(
+    () =>
+      visiblePinnedWorkspaceKeys({
+        tree,
+        leadingItem,
+        visibleItems,
+        collapsed,
+        collapsedSelection: collapsedSelection ?? null,
+        collapsedWorkspaceTreeKeys,
+      }),
+    [tree, leadingItem, visibleItems, collapsed, collapsedSelection, collapsedWorkspaceTreeKeys],
+  );
+  useLayoutEffect(() => {
+    visibleWorkspaceKeysRef.current = visibleKeys;
+    return () => {
+      visibleWorkspaceKeysRef.current = [];
+    };
+  }, [visibleKeys, visibleWorkspaceKeysRef]);
 
   if (workspaces.length === 0 && folders.length === 0) return null;
 
@@ -196,13 +241,16 @@ export function PinnedSection<T extends PinnedWorkspace>({
                 title={t("sidebar.pinned.title")}
                 collapsed={collapsed}
                 onToggle={toggleCollapsed}
+                actions={newFolderAction}
+                peek={collapsedSelection !== null && collapsedSelection !== undefined}
                 testID="sidebar-pinned-section-header"
-              >
-                <NewFolderButton onPress={handleCreateRootFolder} />
-              </SidebarSectionHeader>
+              />
             </View>
           )}
         </PinnedRootDropZone>
+        {collapsed && collapsedSelection
+          ? renderWorkspaceRow(collapsedSelection, IDLE_ITEM_STATE)
+          : null}
         {collapsed ? null : (
           <>
             <PinnedFolderNodes nodes={rootFolders} {...levelProps} />
@@ -215,8 +263,9 @@ export function PinnedSection<T extends PinnedWorkspace>({
               dragGestureHostActive={dragGestureHostActive}
             />
             {canToggle ? (
-              <SidebarGroupToggleRow
+              <SidebarShowMoreLink
                 expanded={rootExpanded}
+                hiddenCount={hiddenCount}
                 onPress={toggleExpanded}
                 testID="sidebar-pinned-show-more"
               />

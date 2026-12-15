@@ -1,7 +1,8 @@
 import { useCallback, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { withUnistyles } from "react-native-unistyles";
-import { RefreshCw, Save } from "lucide-react-native";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Save from "lucide-react-native/icons/save";
 import { MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { useToast } from "@/contexts/toast-context";
 import { useAppSettings } from "@/hooks/use-settings";

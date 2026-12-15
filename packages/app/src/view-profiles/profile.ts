@@ -2,11 +2,12 @@ import { z } from "zod";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import { persistAppSettings, type AppSettings } from "@/hooks/use-settings";
 import { SIDEBAR_CHECKS_DISPLAYS } from "@/components/sidebar/display-preferences/checks-display";
+import { SIDEBAR_SORTS, type SidebarSort } from "@/components/sidebar/sidebar-sort";
 import { parseSidebarRowItems } from "@/components/sidebar/display-preferences/row-items";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useSidebarOrderStore } from "@/stores/sidebar-order-store";
 import { useSidebarPinnedFoldersStore } from "@/stores/sidebar-pinned-folders-store";
-import { useSidebarViewStore } from "@/stores/sidebar-view-store";
+import { useSidebarViewStore, type SidebarGroupMode } from "@/stores/sidebar-view-store";
 
 /**
  * A team member's view: everything that decides how their sidebar looks, and nothing about what
@@ -26,8 +27,8 @@ export type ViewDisplaySettings = Pick<
 export interface ViewProfile {
   version: typeof VIEW_PROFILE_VERSION;
   sidebar: {
-    groupMode: "project" | "status";
-    workspaceSort: "manual" | "created" | "lastPrompt";
+    groupMode: SidebarGroupMode;
+    workspaceSort: SidebarSort;
     showBackground: boolean;
     hostFilters: string[];
     projectFilters: string[];
@@ -54,8 +55,8 @@ const Keys = lenient(z.array(z.string()));
 const ViewProfileSchema = z.object({
   sidebar: lenient(
     z.object({
-      groupMode: lenient(z.enum(["project", "status"])),
-      workspaceSort: lenient(z.enum(["manual", "created", "lastPrompt"])),
+      groupMode: lenient(z.enum(["project", "status", "none"] satisfies SidebarGroupMode[])),
+      workspaceSort: lenient(z.enum(SIDEBAR_SORTS)),
       showBackground: lenient(z.boolean()),
       hostFilters: Keys,
       projectFilters: Keys,

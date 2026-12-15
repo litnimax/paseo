@@ -72,6 +72,23 @@ describe("PersistedConfigSchema daemon user prompts", () => {
       { id: "review", name: "Review", prompt: "Review this change." },
     ]);
   });
+
+  test("retains additional fields in existing prompts and team members", () => {
+    const prompt = { id: "review", name: "Review", prompt: "Review this change.", future: 1 };
+    const member = {
+      id: "reviewer",
+      name: "Reviewer",
+      color: "violet",
+      git: { name: "Reviewer", email: "reviewer@example.com", future: 2 },
+      future: 3,
+    };
+    const parsed = PersistedConfigSchema.parse({
+      daemon: { userPrompts: [prompt], teamMembers: [member] },
+    });
+
+    expect(parsed.daemon?.userPrompts).toEqual([prompt]);
+    expect(parsed.daemon?.teamMembers).toEqual([member]);
+  });
 });
 
 describe("PersistedConfigSchema daemon browser tools config", () => {
@@ -1101,5 +1118,32 @@ describe("speech provider config normalization", () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+test.each([
+  ["goose", "goose"],
+  ["goose", "/opt/bin/goose"],
+  ["hermes", "hermes"],
+  ["hermes", "/opt/bin/hermes"],
+])("migrates the legacy %s entry and preserves command overrides (%s acp)", (provider, binary) => {
+  const command = [binary, "acp"];
+  const overrides = {
+    enabled: false,
+    label: `My ${provider}`,
+    env: { PROVIDER_ENV: "value" },
+    models: [{ id: "primary", label: "Primary" }],
+    additionalModels: [{ id: "secondary", label: "Secondary" }],
+  };
+  const parsed = PersistedConfigSchema.parse({
+    agents: {
+      providers: {
+        [provider]: { ...overrides, extends: "acp", description: "Old description", command },
+      },
+    },
+  });
+  expect(parsed.agents?.providers?.[provider]).toEqual({
+    ...overrides,
+    ...(binary === provider ? {} : { command }),
   });
 });

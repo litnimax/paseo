@@ -1,9 +1,11 @@
+import { createWorkspaceSwitch } from "./workspace-switch";
 import { describe, expect, it } from "vitest";
 import type { MobilePanelView } from "@/stores/panel-store";
 import {
   canBeginMobilePanelGesture,
   createMobilePanelMotionState,
   getMobilePanelFrame,
+  shouldMountExplorerContent,
   isMobilePanelActive,
   isMobilePanelGestureCurrent,
   transitionMobilePanel,
@@ -306,21 +308,172 @@ describe("mobile panel ownership", () => {
   });
 });
 
-it("lands an explicit destination while the sidebar is suspended without a slide", () => {
-  const state = createMobilePanelMotionState({ target: "agent-list", revision: 1 });
-  const result = transitionMobilePanel(state, {
+it("publishes a new settled revision when a mid-slide reversal returns to the same panel", () => {
+  const initial = createMobilePanelMotionState({ target: "agent-list", revision: 1 });
+  const closing = transitionMobilePanel(initial, {
     type: "command",
     selection: { target: "agent", revision: 2 },
-    immediate: true,
+  }).state;
+  const reversing = transitionMobilePanel(closing, {
+    type: "command",
+    selection: { target: "agent-list", revision: 3 },
   });
-  expect(result).toEqual({
-    immediateTarget: "agent",
+  expect(reversing.animationTarget).toBe("agent-list");
+  expect(reversing.state.settledRevision).toBe(1);
+
+  const midSlide = transitionMobilePanel(reversing.state, {
+    type: "position.changed",
+    position: -0.5,
+  });
+  expect(midSlide.state).toBe(reversing.state);
+
+  const settled = transitionMobilePanel(reversing.state, {
+    type: "position.changed",
+    position: -1,
+  });
+  expect(settled.state).toEqual({
+    target: "agent-list",
+    revision: 3,
+    gesture: null,
+    motionTarget: "agent-list",
+    settledTarget: "agent-list",
+    settledRevision: 3,
+  });
+});
+
+it("snaps an immediate command to settled state without animating and allows subsequent gestures", () => {
+  const initial = createMobilePanelMotionState({ target: "agent", revision: 1 });
+  const snapped = transitionMobilePanel(initial, {
+    type: "command",
+    selection: { target: "agent-list", revision: 2, immediate: true },
+  });
+
+  expect(snapped.animationTarget).toBeUndefined();
+  expect(snapped.snapTarget).toBe("agent-list");
+  expect(snapped.state).toEqual({
+    target: "agent-list",
+    revision: 2,
+    gesture: null,
+    motionTarget: "agent-list",
+    settledTarget: "agent-list",
+    settledRevision: 2,
+  });
+  expect(canBeginMobilePanelGesture(snapped.state, "agent-list", -1)).toBe(true);
+});
+
+it("snaps an active mid-swipe gesture or in-flight overlay immediately on viewport change", () => {
+  const initial = createMobilePanelMotionState({ target: "agent", revision: 3 });
+  const dragging = transitionMobilePanel(initial, {
+    type: "gesture.begin",
+    origin: "agent",
+  }).state;
+  expect(dragging.gesture).not.toBeNull();
+
+  const snapped = transitionMobilePanel(dragging, {
+    type: "viewport.snap",
+    target: "agent",
+    revision: 3,
+  });
+  expect(snapped).toEqual({
+    snapTarget: "agent",
     state: {
       target: "agent",
-      revision: 2,
+      revision: 3,
       gesture: null,
       motionTarget: "agent",
       settledTarget: "agent",
+      settledRevision: 3,
     },
   });
+
+  // In-flight opening animation also snaps cleanly to the settled target on rotation/unfold
+  const opening = transitionMobilePanel(initial, {
+    type: "command",
+    selection: { target: "agent-list", revision: 4 },
+  }).state;
+  const snappedClosed = transitionMobilePanel(opening, {
+    type: "viewport.snap",
+    target: "agent",
+    revision: 4,
+  });
+  expect(snappedClosed.snapTarget).toBe("agent");
+  expect(snappedClosed.state.settledTarget).toBe("agent");
+  expect(snappedClosed.state.settledRevision).toBe(4);
+  expect(snappedClosed.state.motionTarget).toBe("agent");
+  expect(snappedClosed.state.gesture).toBeNull();
+});
+
+describe("mobile workspace switch", () => {
+  function scenario() {
+    const events: string[] = [];
+    let exists = true;
+    const controller = createWorkspaceSwitch({
+      present: () => {},
+      prepare: ({ workspaceId }) => {
+        events.push("prepare " + workspaceId);
+        return () => events.push("release " + workspaceId);
+      },
+      exists: () => exists,
+      navigate: ({ workspaceId }) => events.push("open " + workspaceId),
+    });
+    const begin = (workspaceId: string) =>
+      controller.begin({ serverId: "local", workspaceId, name: workspaceId }, () => 5);
+    return {
+      controller,
+      events,
+      begin,
+      remove: () => {
+        exists = false;
+      },
+    };
+  }
+
+  it("starts history now and opens only the last row on matching settlement", () => {
+    const { controller, events, begin } = scenario();
+    begin("alpha");
+    begin("bravo");
+    controller.settle({ target: "agent", revision: 4 });
+    expect(events).toEqual(["prepare alpha", "release alpha", "prepare bravo"]);
+    controller.settle({ target: "agent", revision: 5 });
+    controller.settle({ target: "agent", revision: 5 });
+    expect(events.slice(3)).toEqual(["open bravo"]);
+    expect(controller.getSnapshot()?.name).toBe("bravo");
+    controller.laidOut({ serverId: "local", workspaceId: "alpha" });
+    expect(controller.getSnapshot()?.name).toBe("bravo");
+    controller.laidOut({ serverId: "local", workspaceId: "bravo" });
+    expect(controller.getSnapshot()).toBeNull();
+    expect(events.at(-1)).toBe("release bravo");
+  });
+  it("drops a workspace that disappears before settlement", () => {
+    const { begin, controller, remove, events } = scenario();
+    begin("alpha");
+    remove();
+    controller.settle({ target: "agent", revision: 5 });
+    expect(controller.getSnapshot()).toBeNull();
+    expect(events).toEqual(["prepare alpha", "release alpha"]);
+  });
+  it("drops a switch when a newer panel selection supersedes it", () => {
+    const { begin, controller, events } = scenario();
+    begin("alpha");
+    controller.select({ target: "agent-list", revision: 6 });
+    controller.settle({ target: "agent", revision: 5 });
+    expect(controller.getSnapshot()).toBeNull();
+    expect(events).toEqual(["prepare alpha", "release alpha"]);
+  });
+  it("clears the title and history demand on rejected navigation", () => {
+    const { begin, controller, events } = scenario();
+    begin("alpha");
+    controller.settle({ target: "agent", revision: 5 });
+    controller.routeAction(true);
+    expect(controller.getSnapshot()).toBeNull();
+    expect(events.at(-1)).toBe("release alpha");
+  });
+});
+
+it("prepares the first compact explorer swipe without waiting for a settled open", () => {
+  const overlay = { defer: true, requested: false, previewReady: false };
+  expect(shouldMountExplorerContent(overlay)).toBe(false);
+  expect(shouldMountExplorerContent({ ...overlay, previewReady: true })).toBe(true);
+  expect(shouldMountExplorerContent({ ...overlay, requested: true })).toBe(true);
+  expect(shouldMountExplorerContent({ ...overlay, defer: false })).toBe(true);
 });

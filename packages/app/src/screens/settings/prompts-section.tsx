@@ -1,8 +1,8 @@
-import { PressHighlight } from "@/components/ui/press-highlight";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Alert, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { MoreVertical, Plus } from "lucide-react-native";
+import MoreVertical from "lucide-react-native/icons/ellipsis-vertical";
+import Plus from "lucide-react-native/icons/plus";
 import type { UserPrompt } from "@getpaseo/protocol/messages";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
@@ -13,9 +13,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useServerPrompts } from "@/prompts/use-server-prompts";
-import { SettingsSection } from "@/components/settings/headings/settings-section";
+import { SettingsCard, SettingsDetailRow, SettingsSection } from "@/components/settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
-import { settingsStyles } from "@/styles/settings";
 import type { Theme } from "@/styles/theme";
 import { PromptEditSheet, type UserPromptDraft } from "./prompt-edit-sheet";
 
@@ -36,27 +35,16 @@ function promptPreview(prompt: string): string {
 
 interface PromptRowProps {
   prompt: UserPrompt;
-  isFirst: boolean;
   onEdit: (prompt: UserPrompt) => void;
   onRemove: (prompt: UserPrompt) => void;
 }
 
-function PromptRow({ prompt, isFirst, onEdit, onRemove }: PromptRowProps) {
+function PromptRow({ prompt, onEdit, onRemove }: PromptRowProps) {
   const { t } = useTranslation();
-  const rowStyle = useMemo(() => [styles.row, !isFirst && settingsStyles.rowBorder], [isFirst]);
   const handleEdit = useCallback(() => onEdit(prompt), [onEdit, prompt]);
   const handleRemove = useCallback(() => onRemove(prompt), [onRemove, prompt]);
-
-  return (
-    <View style={rowStyle} testID={`user-prompt-row-${prompt.id}`}>
-      <PressHighlight style={styles.rowMain} onPress={handleEdit}>
-        <Text style={settingsStyles.rowTitle} numberOfLines={1}>
-          {prompt.name}
-        </Text>
-        <Text style={settingsStyles.rowHint} numberOfLines={2}>
-          {promptPreview(prompt.prompt)}
-        </Text>
-      </PressHighlight>
+  const menu = useMemo(
+    () => (
       <DropdownMenu>
         <DropdownMenuTrigger
           style={styles.menuTrigger}
@@ -74,7 +62,18 @@ function PromptRow({ prompt, isFirst, onEdit, onRemove }: PromptRowProps) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </View>
+    ),
+    [handleEdit, handleRemove, prompt.id, prompt.name, t],
+  );
+
+  return (
+    <SettingsDetailRow
+      label={prompt.name}
+      hint={promptPreview(prompt.prompt)}
+      onPress={handleEdit}
+      testID={`user-prompt-row-${prompt.id}`}
+      control={menu}
+    />
   );
 }
 
@@ -163,14 +162,8 @@ export function PromptsSection({ serverId }: { serverId: string | null }) {
       </View>
     );
   } else if (prompts.length > 0) {
-    promptListContent = prompts.map((prompt, index) => (
-      <PromptRow
-        key={prompt.id}
-        prompt={prompt}
-        isFirst={index === 0}
-        onEdit={handleEdit}
-        onRemove={handleRemove}
-      />
+    promptListContent = prompts.map((prompt) => (
+      <PromptRow key={prompt.id} prompt={prompt} onEdit={handleEdit} onRemove={handleRemove} />
     ));
   } else {
     promptListContent = (
@@ -188,7 +181,7 @@ export function PromptsSection({ serverId }: { serverId: string | null }) {
         testID="user-prompts-section"
       >
         <Text style={styles.description}>{t("settings.prompts.description")}</Text>
-        <View style={settingsStyles.card}>{promptListContent}</View>
+        <SettingsCard>{promptListContent}</SettingsCard>
       </SettingsSection>
       {editState ? (
         <PromptEditSheet
@@ -207,17 +200,6 @@ const styles = StyleSheet.create((theme) => ({
   description: {
     color: theme.colors.foregroundMuted,
     fontSize: theme.fontSize.sm,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingLeft: theme.spacing[4],
-    paddingRight: theme.spacing[2],
-  },
-  rowMain: {
-    flex: 1,
-    paddingVertical: theme.spacing[4],
-    paddingRight: theme.spacing[3],
   },
   menuTrigger: {
     width: theme.spacing[8],

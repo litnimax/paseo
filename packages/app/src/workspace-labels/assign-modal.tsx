@@ -8,7 +8,7 @@ import {
 } from "react";
 import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Check } from "lucide-react-native";
+import Check from "lucide-react-native/icons/check";
 import { useTranslation } from "react-i18next";
 import { create } from "zustand";
 import {
@@ -78,7 +78,7 @@ interface BulkWorkspaceSource {
   workspaceId: string;
   name: string;
   currentBranch: string | null;
-  projectName: string;
+  projectName: string | null;
   labels: readonly string[];
 }
 
@@ -118,8 +118,14 @@ function WorkspaceLabelAssignModal({
   } = useAppSettings();
   const sources = useServerWorkspaceFields(serverId, projectBulkWorkspaceSource);
   const workspaces = useMemo(
-    () => buildBulkWorkspaces({ sources, labelName: label.name, workspaceTitleSource }),
-    [label.name, sources, workspaceTitleSource],
+    () =>
+      buildBulkWorkspaces({
+        sources,
+        labelName: label.name,
+        workspaceTitleSource,
+        noProjectName: t("sidebar.noProject.title"),
+      }),
+    [label.name, sources, t, workspaceTitleSource],
   );
   // Seeded on creation, so the first frame already has the rows rather than the empty state.
   const [model] = useState(() => {
@@ -241,6 +247,7 @@ function buildBulkWorkspaces(input: {
   sources: readonly BulkWorkspaceSource[];
   labelName: string;
   workspaceTitleSource: WorkspaceTitleSource;
+  noProjectName: string;
 }): WorkspaceLabelBulkWorkspace[] {
   const key = workspaceLabelKey(input.labelName);
   const rows = input.sources.map((source) => ({
@@ -249,7 +256,7 @@ function buildBulkWorkspaces(input: {
       workspace: source,
       workspaceTitleSource: input.workspaceTitleSource,
     }),
-    projectName: source.projectName,
+    projectName: source.projectName ?? input.noProjectName,
     assigned: source.labels.some((name) => workspaceLabelKey(name) === key),
   }));
   return rows.sort(

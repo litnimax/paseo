@@ -9,9 +9,10 @@ interface WorkspaceActionsProps {
   workspaceId: string | null;
 }
 
-export function WorkspaceActions({ serverId, cwd, workspaceId }: WorkspaceActionsProps) {
+export function WorkspaceActions({ serverId, workspaceId, cwd }: WorkspaceActionsProps) {
   const { gitActions } = useGitActions({
     serverId,
+    workspaceId,
     cwd,
     icons: GIT_ACTION_ICONS,
   });

@@ -5,6 +5,7 @@ import {
   flattenWorkspaceForest,
   type WorkspaceParentKeys,
   type WorkspaceTreeNode,
+  type WorkspaceTreeRoot,
 } from "@/components/sidebar/workspace-tree";
 
 /**
@@ -164,6 +165,33 @@ export function flattenVisiblePinnedWorkspaces<T extends { workspaceKey: string 
   };
   nodes.forEach(visit);
   return result;
+}
+
+interface VisiblePinnedWorkspaceKeysInput<T extends { workspaceKey: string }> {
+  tree: readonly PinnedTreeNode<T>[];
+  leadingItem: WorkspaceTreeRoot<T> | null;
+  visibleItems: readonly WorkspaceTreeRoot<T>[];
+  collapsed: boolean;
+  collapsedSelection: T | null;
+  collapsedWorkspaceTreeKeys: ReadonlySet<string>;
+}
+
+/** Mirrors the section's rendered rows, including folder and handoff disclosure and root limit. */
+export function visiblePinnedWorkspaceKeys<T extends { workspaceKey: string }>(
+  input: VisiblePinnedWorkspaceKeysInput<T>,
+): string[] {
+  if (input.collapsed) {
+    return input.collapsedSelection ? [input.collapsedSelection.workspaceKey] : [];
+  }
+  const folders = input.tree.filter((node) => node.kind === "folder");
+  const roots = [
+    ...(input.leadingItem ? [input.leadingItem.node] : []),
+    ...input.visibleItems.map((item) => item.node),
+  ];
+  return [
+    ...flattenVisiblePinnedWorkspaces(folders, input.collapsedWorkspaceTreeKeys),
+    ...flattenWorkspaceForest(roots, input.collapsedWorkspaceTreeKeys),
+  ].map((workspace) => workspace.workspaceKey);
 }
 
 /** Every pin in tree order, collapsed or not. Reordering writes this back as the pinned order. */

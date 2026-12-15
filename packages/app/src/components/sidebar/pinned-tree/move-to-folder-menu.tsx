@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { withUnistyles } from "react-native-unistyles";
-import { Folder, FolderPlus, Pin } from "lucide-react-native";
+import Folder from "lucide-react-native/icons/folder";
+import FolderPlus from "lucide-react-native/icons/folder-plus";
+import Pin from "lucide-react-native/icons/pin";
 import {
   MenuItem,
   MenuSeparator,

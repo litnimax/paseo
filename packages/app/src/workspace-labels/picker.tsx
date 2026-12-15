@@ -11,7 +11,10 @@ import {
 import { View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { ListChecks, Pencil, Plus, Trash2 } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
+import ListChecks from "lucide-react-native/icons/list-checks";
+import Pencil from "lucide-react-native/icons/pencil";
+import Trash2 from "lucide-react-native/icons/trash-2";
 import {
   normalizeWorkspaceLabelName,
   workspaceLabelKey,

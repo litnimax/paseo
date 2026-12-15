@@ -26,7 +26,7 @@ test.each([false, true])(
     try {
       daemon = await createTestPaseoDaemon({
         paseoHomeRoot: fixture.paseoHomeRoot,
-        staticDir: fixture.staticDir,
+        workDir: fixture.workDir,
         cleanup: false,
       });
       const url = `ws://127.0.0.1:${daemon.port}/ws`;
@@ -101,8 +101,8 @@ function seedFixture() {
   const parentCwd = path.join(root, "parent");
   const childCwd = path.join(root, "child");
   const paseoHomeRoot = path.join(root, "home");
-  const staticDir = path.join(root, "static");
-  mkdirSync(staticDir);
+  const workDir = path.join(root, "static");
+  mkdirSync(workDir);
   mkdirSync(parentCwd);
   mkdirSync(childCwd);
   const paseoHome = path.join(paseoHomeRoot, ".paseo");
@@ -173,7 +173,7 @@ function seedFixture() {
     path.join(agentsDir, "handoff.json"),
     agent("handoff", childCwd, "ws-handoff", { [PARENT_AGENT_ID_LABEL]: "parent" }),
   );
-  return { paseoHomeRoot, staticDir, cleanupPaths: [root] };
+  return { paseoHomeRoot, workDir, cleanupPaths: [root] };
 }
 
 function writeJson(filePath: string, value: unknown): void {

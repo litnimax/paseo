@@ -165,6 +165,7 @@ it("feeds restored layout to timeline sync as a release signal, not a subscripti
   const sync = createViewedTimelineSync({
     replaceDemandedAgentIds: () => undefined,
     prepare: async () => undefined,
+    isArchived: () => false,
     canCheckFreshness: () => false,
     applyCurrentTimeline: () => undefined,
     observe: (agentIds) => {
@@ -826,6 +827,43 @@ describe("workspace-layout-store tree transforms", () => {
 });
 
 describe("workspace-layout-store actions", () => {
+  // The main canvas draws a group's panes evenly unless the group has explicit sizes.
+  it("gives a split pane the share asked for, out of the target's space only", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    store.showExplorerSidebar(workspaceKey);
+    const explicitSizes = () =>
+      Object.values(workspaceLayoutStore.getState().splitSizesByWorkspace[workspaceKey] ?? {});
+
+    const right = store.splitPaneEmpty(workspaceKey, {
+      targetPaneId: "main",
+      position: "right",
+      newPaneShare: 0.4,
+    })!;
+
+    expect(explicitSizes()).toEqual([[expect.closeTo(0.6), expect.closeTo(0.4)]]);
+
+    store.splitPaneEmpty(workspaceKey, {
+      targetPaneId: right,
+      position: "right",
+      newPaneShare: 0.5,
+    });
+
+    expect(explicitSizes()).toEqual([
+      [expect.closeTo(0.6), expect.closeTo(0.2), expect.closeTo(0.2)],
+    ]);
+  });
+
+  it("leaves a split with no share to be drawn evenly", () => {
+    const workspaceKey = createWorkspaceKey();
+    const store = workspaceLayoutStore.getState();
+    store.showExplorerSidebar(workspaceKey);
+
+    store.splitPaneEmpty(workspaceKey, { targetPaneId: "main", position: "right" });
+
+    expect(workspaceLayoutStore.getState().splitSizesByWorkspace[workspaceKey]).toBeUndefined();
+  });
+
   it("creates duplicate Changes instances while reveal keeps the first instance", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
@@ -1914,6 +1952,24 @@ describe("workspace-layout-store actions", () => {
     expect(layout.focusedPaneId).toBe("main");
   });
 
+  it("opens auto-opened agent tabs in the order the snapshot lists them", () => {
+    const workspaceKey = createWorkspaceKey();
+
+    workspaceLayoutStore.getState().reconcileTabs(workspaceKey, {
+      agentsHydrated: true,
+      terminalsHydrated: true,
+      activeAgentIds: ["agent-z", "agent-a", "agent-m"],
+      autoOpenAgentIds: ["agent-z", "agent-a", "agent-m"],
+      standaloneTerminalIds: [],
+    });
+
+    const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+    const agentTabIds = collectAllTabs(layout.root)
+      .filter((tab) => tab.target.kind === "agent")
+      .map((tab) => tab.tabId);
+    expect(agentTabIds).toEqual(["agent_agent-z", "agent_agent-a", "agent_agent-m"]);
+  });
+
   it("opens an Explorer-supported tab there when Explorer is the only pane", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
@@ -2306,6 +2362,138 @@ describe("workspace-layout-store actions", () => {
 
     expect(pane.tabIds).toEqual([parentTabId, rightTabId]);
     expect(pane.focusedTabId).toBe(parentTabId);
+  });
+
+  describe("closing a tab in a split that still has tabs", () => {
+    function openSplitWorkspace() {
+      const workspaceKey = createWorkspaceKey();
+      const store = workspaceLayoutStore.getState();
+      const agentTabId = store.openTab({
+        workspaceKey,
+        target: { kind: "draft", draftId: "left-agent" },
+        intent: "reveal",
+      })!;
+      const newChatTabId = store.openTab({
+        workspaceKey,
+        target: { kind: "draft", draftId: "left-new-chat" },
+        intent: "reveal",
+      })!;
+      const rightPaneId = store.splitPaneEmpty(workspaceKey, {
+        targetPaneId: "main",
+        position: "right",
+      });
+      if (!rightPaneId) throw new Error("Expected a right split pane");
+      const notesTabId = store.openTab({
+        workspaceKey,
+        target: { kind: "draft", draftId: "right-notes" },
+        intent: "reveal",
+        placement: { mode: "pane", paneId: rightPaneId },
+        parentTabId: agentTabId,
+      })!;
+      const reportTabId = store.openTab({
+        workspaceKey,
+        target: { kind: "draft", draftId: "right-report" },
+        intent: "reveal",
+        placement: { mode: "pane", paneId: rightPaneId },
+      })!;
+      const read = () => {
+        const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+        return {
+          focusedPaneId: layout.focusedPaneId,
+          leftSelected: findPaneById(layout.root, "main")?.focusedTabId,
+          rightSelected: findPaneById(layout.root, rightPaneId)?.focusedTabId,
+          rightTabIds: findPaneById(layout.root, rightPaneId)?.tabIds,
+        };
+      };
+      return {
+        workspaceKey,
+        rightPaneId,
+        agentTabId,
+        newChatTabId,
+        notesTabId,
+        reportTabId,
+        read,
+      };
+    }
+
+    it("keeps the other pane selected and focused when the closed tab's parent lives there", () => {
+      const ctx = openSplitWorkspace();
+      const store = workspaceLayoutStore.getState();
+      store.focusTab(ctx.workspaceKey, ctx.newChatTabId);
+      store.focusTab(ctx.workspaceKey, ctx.notesTabId);
+
+      store.closeTab(ctx.workspaceKey, ctx.notesTabId);
+
+      expect(ctx.read()).toEqual({
+        focusedPaneId: ctx.rightPaneId,
+        leftSelected: ctx.newChatTabId,
+        rightSelected: ctx.reportTabId,
+        rightTabIds: [ctx.reportTabId],
+      });
+    });
+
+    it("keeps pane focus when closing the selected child tab of an unfocused pane", () => {
+      const ctx = openSplitWorkspace();
+      const store = workspaceLayoutStore.getState();
+      store.focusTab(ctx.workspaceKey, ctx.notesTabId);
+      store.focusTab(ctx.workspaceKey, ctx.newChatTabId);
+
+      store.closeTab(ctx.workspaceKey, ctx.notesTabId);
+
+      expect(ctx.read()).toEqual({
+        focusedPaneId: "main",
+        leftSelected: ctx.newChatTabId,
+        rightSelected: ctx.reportTabId,
+        rightTabIds: [ctx.reportTabId],
+      });
+    });
+
+    it("keeps pane focus when closing the selected tab of an unfocused pane without a parent", () => {
+      const ctx = openSplitWorkspace();
+      const store = workspaceLayoutStore.getState();
+      store.focusTab(ctx.workspaceKey, ctx.reportTabId);
+      store.focusTab(ctx.workspaceKey, ctx.newChatTabId);
+
+      store.closeTab(ctx.workspaceKey, ctx.reportTabId);
+
+      expect(ctx.read()).toEqual({
+        focusedPaneId: "main",
+        leftSelected: ctx.newChatTabId,
+        rightSelected: ctx.notesTabId,
+        rightTabIds: [ctx.notesTabId],
+      });
+    });
+
+    it("still returns to a cross-pane parent when closing the last tab empties the split", () => {
+      const ctx = openSplitWorkspace();
+      const store = workspaceLayoutStore.getState();
+      store.closeTab(ctx.workspaceKey, ctx.reportTabId);
+      store.focusTab(ctx.workspaceKey, ctx.newChatTabId);
+      store.focusTab(ctx.workspaceKey, ctx.notesTabId);
+
+      store.closeTab(ctx.workspaceKey, ctx.notesTabId);
+
+      const layout = workspaceLayoutStore.getState().layoutByWorkspace[ctx.workspaceKey];
+      expect(findPaneById(layout.root, ctx.rightPaneId)).toBeNull();
+      expect(layout.focusedPaneId).toBe("main");
+      expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(ctx.agentTabId);
+    });
+
+    it("leaves selections alone when closing a tab that is not selected", () => {
+      const ctx = openSplitWorkspace();
+      const store = workspaceLayoutStore.getState();
+      store.focusTab(ctx.workspaceKey, ctx.newChatTabId);
+      store.focusTab(ctx.workspaceKey, ctx.reportTabId);
+
+      store.closeTab(ctx.workspaceKey, ctx.notesTabId);
+
+      expect(ctx.read()).toEqual({
+        focusedPaneId: ctx.rightPaneId,
+        leftSelected: ctx.newChatTabId,
+        rightSelected: ctx.reportTabId,
+        rightTabIds: [ctx.reportTabId],
+      });
+    });
   });
 
   it("closing a focused last tab selects the tab to its left", () => {
@@ -5495,4 +5683,246 @@ it("reentering a workspace restores its suspended pane without choosing another 
   store.getState().focusWorkspace(workspaceKey);
   expect(store.getState().layoutByWorkspace[workspaceKey]!.focusedPaneId).toBe(paneId);
   expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId });
+});
+
+describe("tab departure focus policy", () => {
+  it("splitPane returns the source pane to the most recently focused tab instead of the rightmost tab", () => {
+    const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+    const workspaceKey = "server:split-recency";
+    const tabA = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-a" },
+      intent: "reveal",
+    })!;
+    const tabB = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-b" },
+      intent: "reveal",
+    })!;
+    // Open FILE while B is active (parentTabId = B) to prove focus recency wins over birth parent.
+    const tabFile = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "file", path: "/repo/notes.md" },
+      intent: "reveal",
+      parentTabId: tabB,
+    })!;
+
+    store.getState().focusTab(workspaceKey, tabA);
+    store.getState().focusTab(workspaceKey, tabFile);
+
+    const newPaneId = store.getState().splitPane(workspaceKey, {
+      tabId: tabFile,
+      targetPaneId: "main",
+      position: "right",
+    });
+
+    const layout = store.getState().layoutByWorkspace[workspaceKey]!;
+    expect(newPaneId).toBeTruthy();
+    expect(layout.focusedPaneId).toBe(newPaneId);
+    expect(findPaneById(layout.root, newPaneId)?.focusedTabId).toBe(tabFile);
+    expect(findPaneById(layout.root, "main")?.tabIds).toEqual([tabA, tabB]);
+    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(tabA);
+  });
+
+  it("moveTabToPane returns the source pane to the most recently focused remaining tab", () => {
+    const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+    const workspaceKey = "server:move-recency";
+    const tabA = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-a" },
+      intent: "reveal",
+    })!;
+    const tabB = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-b" },
+      intent: "reveal",
+    })!;
+    const tabFile = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "file", path: "/repo/notes.md" },
+      intent: "reveal",
+    })!;
+    const sidePaneId = store.getState().splitPaneEmpty(workspaceKey, {
+      targetPaneId: "main",
+      position: "right",
+    })!;
+
+    store.getState().focusTab(workspaceKey, tabA);
+    store.getState().focusTab(workspaceKey, tabFile);
+    store.getState().moveTabToPane(workspaceKey, tabFile, sidePaneId);
+
+    const layout = store.getState().layoutByWorkspace[workspaceKey]!;
+    expect(layout.focusedPaneId).toBe(sidePaneId);
+    expect(findPaneById(layout.root, sidePaneId)?.focusedTabId).toBe(tabFile);
+    expect(findPaneById(layout.root, "main")?.tabIds).toEqual([tabA, tabB]);
+    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(tabA);
+  });
+
+  it("explicit pane-local reveal returns the source pane to its most recently focused tab", () => {
+    const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+    const workspaceKey = "server:pane-reveal-recency";
+    const tabA = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-a" },
+      intent: "reveal",
+    })!;
+    store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-b" },
+      intent: "reveal",
+    });
+    const fileTarget = { kind: "file", path: "/repo/notes.md" } as const;
+    const tabFile = store.getState().openTab({
+      workspaceKey,
+      target: fileTarget,
+      intent: "reveal",
+    })!;
+    const sidePaneId = store.getState().ensureSidePane(workspaceKey, { focus: false })!;
+
+    store.getState().focusTab(workspaceKey, tabA);
+    store.getState().focusTab(workspaceKey, tabFile);
+    store.getState().openTab({
+      workspaceKey,
+      target: fileTarget,
+      intent: "reveal",
+      placement: { mode: "pane", paneId: sidePaneId },
+    });
+
+    const layout = store.getState().layoutByWorkspace[workspaceKey]!;
+    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe(tabA);
+    expect(findPaneById(layout.root, sidePaneId)?.focusedTabId).toBe(tabFile);
+  });
+
+  it("seeds focus recency from a hydrated layout on the first tab switch", () => {
+    const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+    const workspaceKey = "server:hydrated-recency";
+    store.setState((state) => ({
+      ...state,
+      layoutByWorkspace: {
+        ...state.layoutByWorkspace,
+        [workspaceKey]: {
+          root: createPane({
+            id: "main",
+            tabIds: ["agent_a", "agent_b", "file_/repo/notes.md"],
+            focusedTabId: "agent_a",
+          }),
+          focusedPaneId: "main",
+        },
+      },
+    }));
+
+    store.getState().focusTab(workspaceKey, "file_/repo/notes.md");
+    store.getState().splitPane(workspaceKey, {
+      tabId: "file_/repo/notes.md",
+      targetPaneId: "main",
+      position: "right",
+    });
+
+    const layout = store.getState().layoutByWorkspace[workspaceKey]!;
+    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe("agent_a");
+  });
+
+  it("falls back to a same-pane parent tab when relocating immediately after hydration", () => {
+    const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+    const workspaceKey = "server:hydrated-parent-fallback";
+    store.setState((state) => ({
+      ...state,
+      layoutByWorkspace: {
+        ...state.layoutByWorkspace,
+        [workspaceKey]: {
+          root: createPane({
+            id: "main",
+            tabIds: ["agent_a", "agent_b", "file_/repo/notes.md"],
+            focusedTabId: "file_/repo/notes.md",
+          }),
+          focusedPaneId: "main",
+          parentTabIdByTabId: { "file_/repo/notes.md": "agent_a" },
+        },
+      },
+    }));
+
+    store.getState().splitPane(workspaceKey, {
+      tabId: "file_/repo/notes.md",
+      targetPaneId: "main",
+      position: "right",
+    });
+
+    const layout = store.getState().layoutByWorkspace[workspaceKey]!;
+    expect(findPaneById(layout.root, "main")?.focusedTabId).toBe("agent_a");
+  });
+
+  it("tracks multi-step recency and preserves history across convertDraftToAgent", () => {
+    const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+    const workspaceKey = "server:multi-step-recency";
+    const tabA = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "draft", draftId: "draft-a" },
+      intent: "reveal",
+    })!;
+    const tabB = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-b" },
+      intent: "reveal",
+    })!;
+    const tabFile = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "file", path: "/repo/notes.md" },
+      intent: "reveal",
+    })!;
+
+    store.getState().focusTab(workspaceKey, tabB);
+    store.getState().focusTab(workspaceKey, tabA);
+    store.getState().focusTab(workspaceKey, tabFile);
+    const convertedA = store.getState().convertDraftToAgent(workspaceKey, tabA, "agent-a")!;
+
+    store.getState().splitPane(workspaceKey, {
+      tabId: tabFile,
+      targetPaneId: "main",
+      position: "right",
+    });
+    expect(
+      findPaneById(store.getState().layoutByWorkspace[workspaceKey]!.root, "main")?.focusedTabId,
+    ).toBe(convertedA);
+
+    store.getState().focusTab(workspaceKey, convertedA);
+    store.getState().splitPane(workspaceKey, {
+      tabId: convertedA,
+      targetPaneId: "main",
+      position: "bottom",
+    });
+    expect(
+      findPaneById(store.getState().layoutByWorkspace[workspaceKey]!.root, "main")?.focusedTabId,
+    ).toBe(tabB);
+  });
+
+  it("keeps the source pane focused tab unchanged when dragging an unfocused tab", () => {
+    const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+    const workspaceKey = "server:unfocused-drag";
+    const tabA = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-a" },
+      intent: "reveal",
+    })!;
+    store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "agent-b" },
+      intent: "reveal",
+    });
+    const tabFile = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "file", path: "/repo/notes.md" },
+      intent: "reveal",
+    })!;
+
+    store.getState().focusTab(workspaceKey, tabA);
+    store.getState().splitPane(workspaceKey, {
+      tabId: tabFile,
+      targetPaneId: "main",
+      position: "right",
+    });
+
+    expect(
+      findPaneById(store.getState().layoutByWorkspace[workspaceKey]!.root, "main")?.focusedTabId,
+    ).toBe(tabA);
+  });
 });

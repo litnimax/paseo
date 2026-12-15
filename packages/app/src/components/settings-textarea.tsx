@@ -1,9 +1,7 @@
 import type { StyleProp, TextStyle } from "react-native";
-import { useMemo } from "react";
-import { View } from "react-native";
-import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { settingsStyles } from "@/styles/settings";
-import { EditingTextInput as TextInput } from "@/components/ui/text-input";
+import { StyleSheet } from "react-native-unistyles";
+import { FormTextInput } from "@/components/ui/form-field";
+import { SettingsCard } from "@/components/settings";
 
 interface SettingsTextAreaProps {
   accessibilityLabel: string;
@@ -26,40 +24,34 @@ export function SettingsTextArea({
   testID,
   style,
 }: SettingsTextAreaProps) {
-  const { theme } = useUnistyles();
-  const inputStyle = useMemo(() => [styles.input, style], [style]);
-
   return (
-    <TextInput
+    <FormTextInput
+      appearance="flush"
       testID={testID}
       accessibilityLabel={accessibilityLabel}
       multiline
+      numberOfLines={4}
       initialValue={value}
       onChangeText={onChangeText}
       onBlur={onBlur}
       maxLength={maxLength}
       placeholder={placeholder}
-      placeholderTextColor={theme.colors.foregroundMuted}
-      style={inputStyle}
+      frameStyle={styles.inputFrame}
+      inputStyle={style}
     />
   );
 }
 
 export function SettingsTextAreaCard(props: SettingsTextAreaProps) {
   return (
-    <View style={settingsStyles.card}>
+    <SettingsCard>
       <SettingsTextArea {...props} />
-    </View>
+    </SettingsCard>
   );
 }
 
-const styles = StyleSheet.create((theme) => ({
-  input: {
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-    paddingVertical: theme.spacing[3],
-    paddingHorizontal: theme.spacing[4],
+const styles = StyleSheet.create(() => ({
+  inputFrame: {
     minHeight: 96,
-    textAlignVertical: "top",
   },
 }));

@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { PinnedFolder } from "@/stores/sidebar-pinned-folders-store";
+import { selectSidebarGroupVisibility } from "@/components/sidebar/sidebar-group-visibility";
+import {
+  toWorkspaceTreeRoots,
+  workspaceTreeRootHasSelection,
+} from "@/components/sidebar/workspace-tree";
 import {
   buildPinnedTree,
   flattenPinnedWorkspaceKeys,
   flattenVisiblePinnedWorkspaces,
   listPinnedFolderPaths,
   resolvePinnedDrop,
+  visiblePinnedWorkspaceKeys,
 } from "./model";
 
 const ws = (id: string) => ({ workspaceKey: `srv:${id}` });
@@ -53,6 +59,52 @@ describe("pinned folder tree", () => {
     expect(
       flattenVisiblePinnedWorkspaces(tree, new Set()).map((item) => item.workspaceKey),
     ).toEqual(["srv:two", "srv:one", "srv:four"]);
+  });
+
+  it("selects only rendered pins when a folder and the pinned section fold or expand", () => {
+    const pinned = ["root", "child", "nested", "hidden"].map((id) => ({
+      workspaceKey: `srv:${id}`,
+      serverId: "srv",
+      workspaceId: id,
+    }));
+    const fileByKey = {
+      "srv:child": "work",
+      "srv:nested": "acme",
+      "srv:hidden": "archive",
+    };
+    const visibility = (collapsedFolderIds: string[], collapsed: boolean) => {
+      const tree = buildPinnedTree({
+        workspaces: pinned,
+        folders,
+        folderIdByWorkspaceKey: fileByKey,
+        collapsedFolderIds,
+        parentKeys: new Map(),
+      });
+      const roots = toWorkspaceTreeRoots(
+        tree.flatMap((node) => (node.kind === "workspace" ? [node.node] : [])),
+      );
+      const { leadingItem, visibleItems } = selectSidebarGroupVisibility({
+        items: roots,
+        selection: { serverId: "srv", workspaceId: "child" },
+        expanded: false,
+        collapsed,
+        policy: { kind: "pinned" },
+        containsSelection: workspaceTreeRootHasSelection,
+      });
+      return visiblePinnedWorkspaceKeys({
+        tree,
+        leadingItem,
+        visibleItems,
+        collapsed,
+        collapsedSelection: collapsed ? pinned[1] : null,
+        collapsedWorkspaceTreeKeys: new Set(),
+      });
+    };
+
+    expect(visibility(["work", "archive"], false)).toEqual(["srv:root"]);
+    expect(visibility(["acme", "archive"], false)).toEqual(["srv:child", "srv:root"]);
+    expect(visibility(["archive"], false)).toEqual(["srv:nested", "srv:child", "srv:root"]);
+    expect(visibility(["archive"], true)).toEqual(["srv:child"]);
   });
 
   it("nests a pinned handoff under its pinned parent, in the parent's folder", () => {

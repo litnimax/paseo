@@ -76,6 +76,20 @@ describe("a team member's saved view", () => {
     );
   });
 
+  it.each(["status", "statusChange"] as const)(
+    "restores flat grouping with %s sort",
+    async (sort) => {
+      useSidebarViewStore.setState({ groupMode: "none", workspaceSort: sort });
+      const saved = toWireView(captureViewProfile(display));
+      resetView();
+
+      await applyViewProfile(parseViewProfile(saved));
+
+      expect(useSidebarViewStore.getState().groupMode).toBe("none");
+      expect(useSidebarViewStore.getState().workspaceSort).toBe(sort);
+    },
+  );
+
   it("applies what it understands and leaves the rest of the current view alone", async () => {
     setMaxsView();
 

@@ -47,4 +47,36 @@ describe("resolveTrailingActionVisibility archive button", () => {
     expect(visibility.showKebab).toBe(true);
     expect(visibility.showScrim).toBe(true);
   });
+
+  it("hides row actions while bulk selecting", () => {
+    const visibility = resolveTrailingActionVisibility({
+      workspace,
+      trailing: "none",
+      hasArchiveAction: true,
+      archiveButtonEnabled: true,
+      isHovered: true,
+      isTouchPlatform: false,
+      showShortcut: false,
+      isSelectionMode: true,
+    });
+    expect(visibility.showKebab).toBe(false);
+    expect(visibility.showArchiveButton).toBe(false);
+    expect(visibility.renderSlot).toBe(false);
+  });
+
+  it("keeps the archiving spinner while hiding other actions", () => {
+    const visibility = resolveTrailingActionVisibility({
+      workspace,
+      trailing: "none",
+      hasArchiveAction: true,
+      archiveButtonEnabled: false,
+      isHovered: true,
+      isTouchPlatform: false,
+      showShortcut: false,
+      showArchiveIndicator: true,
+    });
+    expect(visibility.showArchivingSpinner).toBe(true);
+    expect(visibility.showKebab).toBe(false);
+    expect(visibility.renderSlot).toBe(true);
+  });
 });

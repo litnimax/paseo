@@ -2,7 +2,9 @@ import { useCallback, useMemo } from "react";
 import { Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, MessageSquareText, Settings } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import MessageSquareText from "lucide-react-native/icons/message-square-text";
+import Settings from "lucide-react-native/icons/settings";
 import type { UserPrompt } from "@getpaseo/protocol/messages";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
@@ -25,7 +27,8 @@ import { useServerPrompts } from "@/prompts/use-server-prompts";
 import { useDraftStore } from "@/stores/draft-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import type { Theme } from "@/styles/theme";
-import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { selectSettingsHost } from "@/navigation/settings-presentation";
+import { buildSettingsSectionRoute } from "@/utils/host-routes";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import {
@@ -152,7 +155,8 @@ export function WorkspacePromptsButton({
   );
 
   const handleManagePrompts = useCallback(() => {
-    router.push(buildSettingsHostSectionRoute(serverId, "prompts"));
+    selectSettingsHost(serverId);
+    router.push(buildSettingsSectionRoute("general"));
   }, [router, serverId]);
 
   const triggerStyle = useCallback(

@@ -9,7 +9,12 @@ import {
 import { useTranslation } from "react-i18next";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Folder, FolderOpen, FolderPlus, MoreVertical, Pencil, Trash2 } from "lucide-react-native";
+import Folder from "lucide-react-native/icons/folder";
+import FolderOpen from "lucide-react-native/icons/folder-open";
+import FolderPlus from "lucide-react-native/icons/folder-plus";
+import MoreVertical from "lucide-react-native/icons/ellipsis-vertical";
+import Pencil from "lucide-react-native/icons/pencil";
+import Trash2 from "lucide-react-native/icons/trash-2";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
 import {
   ContextMenu,

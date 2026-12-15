@@ -2,16 +2,17 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
 import { ScrollView, Text, View, type NativeSyntheticEvent } from "react-native";
 import type { TextInputKeyPressEventData } from "react-native";
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronUp from "lucide-react-native/icons/chevron-up";
+import Search from "lucide-react-native/icons/search";
+import X from "lucide-react-native/icons/x";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { ToolbarButton } from "@/components/ui/pane-content-toolbar";
 import { HighlightedText } from "@/components/ui/highlighted-text";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import {
-  EditingTextInput as TextInput,
-  type EditingTextInputHandle,
-} from "@/components/ui/text-input";
+import { FormTextInput } from "@/components/ui/form-field";
+import type { EditingTextInputHandle } from "@/components/ui/text-input";
 import type { Theme } from "@/styles/theme";
 import type { TranscriptFindBarProps } from "./find-bar";
 import type { TimelineSearchHit } from "./model";
@@ -25,11 +26,6 @@ const ThemedSearch = withUnistyles(Search);
 const ThemedChevronUp = withUnistyles(ChevronUp);
 const ThemedChevronDown = withUnistyles(ChevronDown);
 const ThemedX = withUnistyles(X);
-const ThemedTextInput = withUnistyles(TextInput, (theme: Theme) => ({
-  placeholderTextColor: theme.colors.foregroundMuted,
-  selectionColor: theme.colors.foreground,
-}));
-
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
 /**
@@ -79,7 +75,8 @@ export function TranscriptFindBar({ search }: TranscriptFindBarProps): ReactElem
     <View style={styles.container} testID="transcript-find-bar">
       <View style={styles.bar}>
         <ThemedSearch size={14} uniProps={mutedColorMapping} />
-        <ThemedTextInput
+        <FormTextInput
+          appearance="flush"
           testID="transcript-find-input"
           ref={inputRef}
           initialValue={search.query}
@@ -90,7 +87,8 @@ export function TranscriptFindBar({ search }: TranscriptFindBarProps): ReactElem
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="search"
-          style={styles.input}
+          frameStyle={styles.inputFrame}
+          inputStyle={styles.input}
         />
         <FindBarStatus
           hasQuery={hasQuery}
@@ -249,14 +247,16 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: theme.spacing[3],
   },
   input: {
-    flex: 1,
-    minWidth: 0,
     padding: 0,
     height: 20,
     // The browser's focus ring would sit inside the bar's own border.
     outlineWidth: 0,
     color: theme.colors.foreground,
     fontSize: theme.fontSize.base,
+  },
+  inputFrame: {
+    flex: 1,
+    minWidth: 0,
   },
   status: {
     color: theme.colors.foregroundMuted,

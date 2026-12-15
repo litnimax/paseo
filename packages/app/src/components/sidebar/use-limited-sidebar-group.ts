@@ -17,6 +17,8 @@ interface LimitedSidebarGroupInput<T> {
    * rows it moved, and a reveal held inside a row would reset with them.
    */
   expanded: boolean;
+  /** The container is folded to its header; only the open workspace's row stays. */
+  collapsed: boolean;
   policy?: SidebarGroupVisibilityPolicy<T>;
   /** See `SidebarGroupVisibilityInput.containsSelection`. Pass a stable function. */
   containsSelection?: (item: T, selection: ActiveWorkspaceSelection) => boolean;
@@ -26,11 +28,20 @@ export function useLimitedSidebarGroup<T extends SidebarGroupItem>({
   items,
   selection,
   expanded,
+  collapsed,
   policy = PINNED_POLICY,
   containsSelection,
 }: LimitedSidebarGroupInput<T>): SidebarGroupVisibility<T> {
   return useMemo(
-    () => selectSidebarGroupVisibility({ items, expanded, policy, selection, containsSelection }),
-    [containsSelection, expanded, items, policy, selection],
+    () =>
+      selectSidebarGroupVisibility({
+        items,
+        expanded,
+        collapsed,
+        policy,
+        selection,
+        containsSelection,
+      }),
+    [collapsed, containsSelection, expanded, items, policy, selection],
   );
 }
