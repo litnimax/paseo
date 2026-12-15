@@ -182,8 +182,6 @@ function getErrorMessage(error: unknown): string {
   return String(error);
 }
 
-const AUTOMATIC_CHECKS_DISABLED_MESSAGE = "Automatic update checks are disabled.";
-
 function buildDeferredInstallResult(currentVersion: string): AppUpdateInstallResult {
   return {
     installed: false,
@@ -535,7 +533,7 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
           currentVersion,
           hasUpdate: false,
           readyToInstall: false,
-          errorMessage: AUTOMATIC_CHECKS_DISABLED_MESSAGE,
+          errorMessage: "Automatic update checks are disabled.",
         });
       }
 

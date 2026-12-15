@@ -14,7 +14,7 @@ import FolderOpen from "lucide-react-native/icons/folder-open";
 import FolderPlus from "lucide-react-native/icons/folder-plus";
 import MoreVertical from "lucide-react-native/icons/ellipsis-vertical";
 import Pencil from "lucide-react-native/icons/pencil";
-import Trash2 from "lucide-react-native/icons/trash-2";
+import Trash2 from "lucide-react-native/icons/trash";
 import type { DraggableListDragHandleProps } from "@/components/draggable-list.types";
 import {
   ContextMenu,

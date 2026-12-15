@@ -58,11 +58,22 @@ const DESKTOP_SETTINGS_FILENAME = "desktop-settings.json";
 const ReleaseChannelSchema = z.enum(["stable", "nightly"]);
 const UpdateModeSchema = z.enum(["automatic", "notify", "off"]);
 
+// COMPAT(updatesCheckAutomatically): this fork stored the update switch as
+// updates.checkAutomatically before upstream replaced it with the three-way updates.mode.
+// Without this, a stored `false` would read back as "automatic" and turn checks on again.
+// Remove after 2027-05-30.
 const UpdatesSchema = z
   .looseObject({
-    mode: UpdateModeSchema.catch(DEFAULT_DESKTOP_SETTINGS.updates.mode),
-    checkAutomatically: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.updates.checkAutomatically),
+    mode: UpdateModeSchema.optional().catch(undefined),
+    checkAutomatically: z.boolean().optional().catch(undefined),
   })
+  .transform((updates): DesktopSettings["updates"] => ({
+    mode:
+      updates.mode ??
+      (updates.checkAutomatically === false ? "off" : DEFAULT_DESKTOP_SETTINGS.updates.mode),
+    checkAutomatically:
+      updates.checkAutomatically ?? DEFAULT_DESKTOP_SETTINGS.updates.checkAutomatically,
+  }))
   .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.updates }));
 
 const NotificationsSchema = z

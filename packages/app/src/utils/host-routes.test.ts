@@ -283,6 +283,7 @@ describe("settings section slugs", () => {
   });
 
   it("maps legacy app settings sections to their consolidated sections", () => {
+    expect(normalizeSettingsSectionSlug("prompts")).toBe("general");
     expect(normalizeSettingsSectionSlug("terminal")).toBe("chat");
     expect(normalizeSettingsSectionSlug("browser")).toBe("chat");
     expect(normalizeSettingsSectionSlug("editor")).toBe("chat");

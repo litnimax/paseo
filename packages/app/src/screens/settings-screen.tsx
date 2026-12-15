@@ -862,14 +862,6 @@ function DesktopAppUpdateRow() {
     },
     [t, updateSettings],
   );
-  const handleCheckAutomaticallyChange = useCallback(
-    (checkAutomatically: boolean) => {
-      void updateDesktopSettings({ updates: { checkAutomatically } }).catch(() => {
-        // useDesktopSettings owns the user-visible IPC error.
-      });
-    },
-    [updateDesktopSettings],
-  );
   const releaseChannelOptions = useMemo(
     () => [
       { value: "stable" as const, label: t("settings.about.releaseChannel.stable") },
@@ -898,6 +890,14 @@ function DesktopAppUpdateRow() {
   const handleUpdateModeChange = useCallback(
     (mode: DesktopUpdateMode) => {
       void updateDesktopSettings({ updates: { mode } });
+    },
+    [updateDesktopSettings],
+  );
+  const handleCheckAutomaticallyChange = useCallback(
+    (checkAutomatically: boolean) => {
+      void updateDesktopSettings({ updates: { checkAutomatically } }).catch(() => {
+        // useDesktopSettings owns the user-visible IPC error.
+      });
     },
     [updateDesktopSettings],
   );
@@ -1868,6 +1868,68 @@ export default function SettingsScreen({ view }: SettingsScreenProps) {
     [handlePlaybackTest, isPlaybackTestRunning, playbackTestResult, voiceAudioEngine],
   );
 
+  // Extracted from the `content` selector below to keep that function under the complexity cap.
+  const renderAppSectionContent = (
+    section: Extract<SettingsView, { kind: "section" }>["section"],
+  ): ReactNode => {
+    const item = SIDEBAR_SECTION_ITEMS.find((candidate) => candidate.id === section);
+    if (!item || !isSectionAvailable(item, isDesktopApp, hardwareKeyboardPresent)) return null;
+    switch (section) {
+      case "general":
+        return (
+          <>
+            <GeneralSection
+              settings={settings}
+              handleLanguageChange={handleLanguageChange}
+              handleReviewPromptChange={handleReviewPromptChange}
+              handleReviewModelChange={handleReviewModelChange}
+              activeServerId={activeHostServerId}
+            />
+            {isDesktopApp ? <IntegrationsSection /> : null}
+            <PromptsSection serverId={activeHostServerId} />
+          </>
+        );
+      case "hosts":
+        return (
+          <ClientHostsSection
+            onSelectHost={handleSelectClientHost}
+            onAddHost={handleAddHost}
+            enableBuiltInDaemonOption={enableBuiltInDaemonOption}
+          />
+        );
+      case "chat":
+        return (
+          <>
+            <SendingSection />
+            <ChatSection />
+            {isDesktopApp ? <OpenLocationSection /> : null}
+            {isWeb ? <EditorSection /> : null}
+            <TerminalSection />
+            <FilesSection />
+            {isDesktopApp ? <BrowserDataSection /> : null}
+          </>
+        );
+      case "notifications":
+        return (
+          <>
+            <NotificationsSection />
+            {isDesktopApp ? <DesktopPermissionsSection /> : null}
+          </>
+        );
+      case "about":
+        return (
+          <AboutSection
+            appVersionText={appVersionText}
+            nightlyBuildDetails={nightlyBuildDetails}
+            isDesktopApp={isDesktopApp}
+            diagnostics={aboutDiagnostics}
+          />
+        );
+      default:
+        return item.Content ? <item.Content /> : null;
+    }
+  };
+
   const content: ReactNode = (() => {
     if (pluginPage)
       return (
@@ -1909,62 +1971,7 @@ export default function SettingsScreen({ view }: SettingsScreenProps) {
       );
     }
     if (view.kind === "section") {
-      const item = SIDEBAR_SECTION_ITEMS.find((candidate) => candidate.id === view.section);
-      if (!item || !isSectionAvailable(item, isDesktopApp, hardwareKeyboardPresent)) return null;
-      switch (view.section) {
-        case "general":
-          return (
-            <>
-              <GeneralSection
-                settings={settings}
-                handleLanguageChange={handleLanguageChange}
-                handleReviewPromptChange={handleReviewPromptChange}
-                handleReviewModelChange={handleReviewModelChange}
-                activeServerId={activeHostServerId}
-              />
-              {isDesktopApp ? <IntegrationsSection /> : null}
-              <PromptsSection serverId={activeHostServerId} />
-            </>
-          );
-        case "hosts":
-          return (
-            <ClientHostsSection
-              onSelectHost={handleSelectClientHost}
-              onAddHost={handleAddHost}
-              enableBuiltInDaemonOption={enableBuiltInDaemonOption}
-            />
-          );
-        case "chat":
-          return (
-            <>
-              <SendingSection />
-              <ChatSection />
-              {isDesktopApp ? <OpenLocationSection /> : null}
-              {isWeb ? <EditorSection /> : null}
-              <TerminalSection />
-              <FilesSection />
-              {isDesktopApp ? <BrowserDataSection /> : null}
-            </>
-          );
-        case "notifications":
-          return (
-            <>
-              <NotificationsSection />
-              {isDesktopApp ? <DesktopPermissionsSection /> : null}
-            </>
-          );
-        case "about":
-          return (
-            <AboutSection
-              appVersionText={appVersionText}
-              nightlyBuildDetails={nightlyBuildDetails}
-              isDesktopApp={isDesktopApp}
-              diagnostics={aboutDiagnostics}
-            />
-          );
-        default:
-          return item.Content ? <item.Content /> : null;
-      }
+      return renderAppSectionContent(view.section);
     }
     return null;
   })();

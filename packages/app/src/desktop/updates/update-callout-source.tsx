@@ -75,7 +75,7 @@ export function UpdateCalloutSource() {
   const retry = useStableEvent(() => {
     void checkForUpdates();
   });
-  // useDesktopAppUpdater already checks once when automatic checks become enabled.
+  // The updater hook checks once when automatic checks become enabled.
   useEffect(() => {
     if (!isDesktopApp || !checksAutomatically) return;
 

@@ -36,8 +36,8 @@ export {
   type ActionStatus,
   type MenuCheckboxItemProps,
   type MenuItemContextAction,
-  type MenuItemSelectEvent,
   type MenuItemProps,
+  type MenuItemSelectEvent,
 } from "./menu-item";
 export { MENU_ITEM_HEIGHT } from "./menu-geometry";
 export {

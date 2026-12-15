@@ -63,6 +63,7 @@ export function resolveTrailingActionVisibility({
   isHovered: boolean;
   isTouchPlatform: boolean;
   showShortcut: boolean;
+  /** Bulk selection owns the row, so per-row actions step aside while it is on. */
   isSelectionMode?: boolean;
   showArchiveIndicator?: boolean;
 }): {

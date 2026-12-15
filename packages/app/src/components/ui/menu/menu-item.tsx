@@ -419,25 +419,38 @@ function MenuRow({
 
   const trailingContent = resolveTrailingContent({ trailing, showSelectedCheck, selected });
 
-  const handleItemPress = useCallback(
-    (event?: GestureResponderEvent) => {
+  const selectWithModifiers = useCallback(
+    (modifiers: MenuItemSelectEvent) => {
       if (isDisabled) return;
-      const nativeEvent = event?.nativeEvent as
-        | (GestureResponderEvent["nativeEvent"] & {
-            ctrlKey?: boolean;
-            metaKey?: boolean;
-            shiftKey?: boolean;
-          })
-        | undefined;
-      const selectEvent: MenuItemSelectEvent = {
-        ctrlKey: Boolean(nativeEvent?.ctrlKey),
-        metaKey: Boolean(nativeEvent?.metaKey),
-        shiftKey: Boolean(nativeEvent?.shiftKey),
-      };
-      selectItem(onSelect ? () => onSelect(selectEvent) : undefined, closeOnSelect);
+      selectItem(onSelect ? () => onSelect(modifiers) : undefined, closeOnSelect);
     },
     [isDisabled, selectItem, onSelect, closeOnSelect],
   );
+
+  const handleItemPress = useCallback(
+    (event: GestureResponderEvent) => {
+      const nativeEvent = event.nativeEvent as typeof event.nativeEvent & {
+        ctrlKey?: boolean;
+        metaKey?: boolean;
+        shiftKey?: boolean;
+      };
+      selectWithModifiers({
+        ctrlKey: Boolean(nativeEvent.ctrlKey),
+        metaKey: Boolean(nativeEvent.metaKey),
+        shiftKey: Boolean(nativeEvent.shiftKey),
+      });
+    },
+    [selectWithModifiers],
+  );
+
+  // The Space key carries no modifiers through react-native-web, so the keyboard path selects
+  // the row plainly.
+  const handleKeySelect = useCallback(() => {
+    selectWithModifiers({ ctrlKey: false, metaKey: false, shiftKey: false });
+  }, [selectWithModifiers]);
+
+  const isSheet = presentation === "sheet";
+  const sheetKeyProps = useSheetSpaceKeyProps(isSheet, handleKeySelect);
 
   const triggerContextAction = useCallback(() => {
     if (!isDisabled) contextAction?.onTrigger();
@@ -460,9 +473,6 @@ function MenuRow({
       },
     };
   }, [contextAction, triggerContextAction]);
-  const isSheet = presentation === "sheet";
-  const sheetKeyProps = useSheetSpaceKeyProps(isSheet, handleItemPress);
-
   // A row that draws a check has to say so as well: a multi-select page is a list of things that
   // are on or off, and the check is the only thing telling a sighted user which. Rows that answer
   // no such question stay plain buttons.

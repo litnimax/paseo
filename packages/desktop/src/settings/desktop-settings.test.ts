@@ -169,6 +169,47 @@ describe("desktop-settings", () => {
     expect(persisted.updates.mode).toBe("off");
   });
 
+  // COMPAT(updatesCheckAutomatically): remove with the schema shim after 2027-05-30.
+  it("reads the fork's stored updates.checkAutomatically switch as an update mode", async () => {
+    const offPath = await createTempUserDataDir();
+    directories.add(offPath);
+    await writeFile(
+      settingsFilePath(offPath),
+      JSON.stringify({
+        version: 1,
+        settings: {
+          releaseChannel: "stable",
+          updates: { checkAutomatically: false },
+        },
+        migrations: {
+          legacyRendererSettingsImported: true,
+          daemonStopOnQuitDefaultApplied: true,
+        },
+      }),
+    );
+    const off = await createDesktopSettingsStore({ userDataPath: offPath }).get();
+    expect(off.updates.mode).toBe("off");
+
+    const onPath = await createTempUserDataDir();
+    directories.add(onPath);
+    await writeFile(
+      settingsFilePath(onPath),
+      JSON.stringify({
+        version: 1,
+        settings: {
+          releaseChannel: "stable",
+          updates: { checkAutomatically: true },
+        },
+        migrations: {
+          legacyRendererSettingsImported: true,
+          daemonStopOnQuitDefaultApplied: true,
+        },
+      }),
+    );
+    const on = await createDesktopSettingsStore({ userDataPath: onPath }).get();
+    expect(on.updates.mode).toBe("automatic");
+  });
+
   it("serializes overlapping patches so neither update mode nor release channel is lost", async () => {
     const userDataPath = await createTempUserDataDir();
     directories.add(userDataPath);

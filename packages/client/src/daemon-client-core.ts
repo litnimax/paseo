@@ -3661,6 +3661,7 @@ export class DaemonClientCore {
 
   saveOperatorViewProfile(options: {
     view: Record<string, JsonValue>;
+    /** See `OperatorViewProfileSaveRequestSchema.baseRevision`. */
     baseRevision?: number;
     requestId?: string;
   }): Promise<OperatorViewProfileSavePayload> {
@@ -3683,6 +3684,10 @@ export class DaemonClientCore {
     });
   }
 
+  /**
+   * The host's Pinned folder tree and filings, kept live: the snapshot, then a
+   * `workspace.pinned_folder.update` carrying the whole document after every committed change.
+   */
   observePinnedFolders(options?: {
     signal?: AbortSignal;
   }): OwnedSubscription<PinnedFolderListPayload> {

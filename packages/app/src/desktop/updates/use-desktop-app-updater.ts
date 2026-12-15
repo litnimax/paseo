@@ -136,10 +136,7 @@ export function useDesktopAppUpdater(): UseDesktopAppUpdaterReturn {
         return null;
       }
       const intent = options.intent ?? "manual";
-      // Callers re-run once this callback changes, so held checks start when settings load.
-      if (intent === "automatic" && !checksAutomatically) {
-        return null;
-      }
+      if (intent === "automatic" && !checksAutomatically) return null;
       return updater.checkForUpdates({
         releaseChannel,
         intent,

@@ -747,6 +747,8 @@ export async function runWorktreeSetupCommands(options: {
       branchName: options.branchName,
       ...(options.repoRootPath ? { repoRootPath: options.repoRootPath } : {}),
     }));
+  // Project env from the worktree's paseo.json, below the runtime/prepared values so a
+  // lifecycle command can still be overridden by them.
   const setupProjectEnv = await getWorktreeProjectEnv(options.worktreePath);
 
   const results: WorktreeSetupCommandResult[] = [];
@@ -762,7 +764,7 @@ export async function runWorktreeSetupCommands(options: {
       throw new WorktreeSetupError(`Worktree setup canceled before: ${cmd}`, results);
     }
     const setupEnv = createStringCommandShellEnv(
-      createExternalProcessEnv(process.env, prepared.env),
+      createExternalProcessEnv(process.env, { ...setupProjectEnv, ...prepared.env }),
     );
     const result = await execLifecycleCommand({
       command: cmd,
@@ -895,7 +897,9 @@ export async function runWorktreeTeardownCommands(options: {
       command: cmd,
       wrap: prepared.wrap,
       cwd: teardownCwd,
-      env: createStringCommandShellEnv(createExternalProcessEnv(process.env, prepared.env)),
+      env: createStringCommandShellEnv(
+        createExternalProcessEnv(process.env, { ...teardownProjectEnv, ...prepared.env }),
+      ),
       index: index + 1,
       total: teardownCommands.length,
       signal: deadline,

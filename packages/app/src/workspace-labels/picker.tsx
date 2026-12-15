@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import Plus from "lucide-react-native/icons/plus";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Pencil from "lucide-react-native/icons/pencil";
-import Trash2 from "lucide-react-native/icons/trash-2";
+import Trash2 from "lucide-react-native/icons/trash";
 import {
   normalizeWorkspaceLabelName,
   workspaceLabelKey,

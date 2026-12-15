@@ -1,5 +1,4 @@
-import { useIsCompactFormFactor } from "@/constants/layout";
-import { isNative } from "@/constants/platform";
+import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
 
 /**
  * Whether sidebar workspace rows are driven by touch rather than a pointer. Touch rows show
@@ -7,6 +6,5 @@ import { isNative } from "@/constants/platform";
  * settings that configure those affordances all have to agree on this one answer.
  */
 export function useIsSidebarTouchRow(): boolean {
-  const isCompact = useIsCompactFormFactor();
-  return isNative || isCompact;
+  return useRevealsWithoutHover();
 }

@@ -27,7 +27,7 @@ export interface DesktopAppUpdaterSnapshot {
   errorMessage: string | null;
   installMessage: string | null;
   lastCheckedAt: number | null;
-  // Intent of the check that produced the current status; a pending update is rechecked with it.
+  /** Intent of the check that produced the current status, used to recheck a pending update. */
   lastCheckIntent: DesktopAppUpdateCheckIntent | null;
   isChecking: boolean;
   isInstalling: boolean;
