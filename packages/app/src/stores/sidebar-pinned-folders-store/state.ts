@@ -14,17 +14,27 @@ export type { PinnedFolder, PinnedFolderChange, PinnedFoldersDocument };
 export { isPinnedFolderWithin as isFolderWithin };
 
 /**
- * The Pinned folders as this client sees them. Each host owns its own document (see
- * `@getpaseo/protocol/pinned-folders`); the sidebar shows their union, keyed by folder id, so a
- * folder made on the desktop appears on the phone and lives on every host with pins in it.
- * Which folders are collapsed is a view choice and stays on the device.
+ * The sidebar folders as this client sees them: the Pinned tree and the project tree under
+ * Workspaces. Each host owns its own document (see `@getpaseo/protocol/pinned-folders`); the
+ * sidebar shows their union, keyed by folder id, so a folder made on the desktop appears on the
+ * phone and lives on every host with pins or projects in it. Which folders are collapsed is a
+ * view choice and stays on the device.
  */
 export interface PinnedFolderHost {
   status: "online" | "unsupported" | "offline";
+  /** The host keeps project folders too (`features.workspaceProjectFolders`). */
+  supportsProjectFolders: boolean;
   /** The last document the host committed. */
   confirmed: PinnedFoldersDocument;
   /** Sent, not yet answered. Shown over `confirmed` so a drop or a rename lands at once. */
   pending: PendingPinnedFolderChange[];
+}
+
+export interface PendingProjectFiling {
+  serverId: string;
+  projectId: string;
+  /** Null files the project back in the Workspaces root. */
+  folderId: string | null;
 }
 
 export interface PendingPinnedFolderChange {
@@ -52,10 +62,41 @@ export interface PinnedFoldersState {
   folders: PinnedFolder[];
   /** workspaceKey -> folder id, from every host's filings. */
   folderIdByWorkspaceKey: Record<string, string>;
+  /** The union of every host's project folders. */
+  projectFolders: PinnedFolder[];
+  /**
+   * `${serverId}:${projectId}` -> project folder id, from every host's project filings, with the
+   * filings still waiting for their host laid over them.
+   */
+  folderIdByProjectKey: Record<string, string>;
+  /**
+   * Hosts that are connected and keep project folders, by id. Where a project lives on one of
+   * them, only these hosts' filings place it: a move lands on them at once, while an offline host's
+   * cached filing is out of date until it reconnects.
+   */
+  liveProjectFolderServerIds: string[];
+  /** Project moves made while their host was away, sent when it reconnects. */
+  pendingProjectFilings: PendingProjectFiling[];
+  /** Collapsed folders of both trees; folder ids are unique across them. */
   collapsedFolderIds: string[];
   legacy: LegacyPinnedFolders | null;
   migratedServerIds: string[];
 }
+
+const PendingProjectFilingSchema = z.strictObject({
+  serverId: z.string(),
+  projectId: z.string(),
+  folderId: z.string().nullable(),
+});
+
+/**
+ * Project moves waiting for their host are stored under their own key. Released builds read
+ * `PersistedPinnedFoldersSchema` strictly, so a field they do not know there would make one that
+ * was rolled back to drop the whole document: collapsed folders, cached host trees, and the old
+ * local folders not yet handed over.
+ */
+export const PENDING_PROJECT_FILINGS_STORAGE_KEY = "sidebar-project-folder-filings";
+export const PersistedPendingProjectFilingsSchema = z.array(PendingProjectFilingSchema);
 
 // COMPAT(localPinnedFolders): `folders` and `folderIdByWorkspaceKey` are what this device stored
 // before hosts kept Pinned folders. Read to hand them over; remove after 2027-05-12.
@@ -68,6 +109,9 @@ export const PersistedPinnedFoldersSchema = z.strictObject({
   migratedServerIds: z.array(z.string()).optional(),
   /** Each host's last committed document, so the tree is there before the host answers. */
   hostDocuments: z.record(z.string(), PinnedFoldersDocumentSchema).optional(),
+  // COMPAT(projectFolderFilingsKey): builds before v0.21.5 shipped kept project moves here. Read
+  // once and moved to `PENDING_PROJECT_FILINGS_STORAGE_KEY`; remove after 2027-06-18.
+  pendingProjectFilings: z.array(PendingProjectFilingSchema).optional(),
 });
 
 export type PersistedPinnedFolders = z.infer<typeof PersistedPinnedFoldersSchema>;
@@ -76,6 +120,10 @@ export const EMPTY_PINNED_FOLDERS_STATE: PinnedFoldersState = {
   hosts: {},
   folders: [],
   folderIdByWorkspaceKey: {},
+  projectFolders: [],
+  folderIdByProjectKey: {},
+  liveProjectFolderServerIds: [],
+  pendingProjectFilings: [],
   collapsedFolderIds: [],
   legacy: null,
   migratedServerIds: [],
@@ -101,10 +149,15 @@ export function displayDocument(host: PinnedFolderHost): PinnedFoldersDocument {
 export function mergeHostDocuments(hosts: Record<string, PinnedFolderHost>): {
   folders: PinnedFolder[];
   folderIdByWorkspaceKey: Record<string, string>;
+  projectFolders: PinnedFolder[];
+  folderIdByProjectKey: Record<string, string>;
 } {
   const folders: PinnedFolder[] = [];
   const seen = new Set<string>();
   const folderIdByWorkspaceKey: Record<string, string> = {};
+  const projectFolders: PinnedFolder[] = [];
+  const seenProjectFolders = new Set<string>();
+  const folderIdByProjectKey: Record<string, string> = {};
   for (const serverId of Object.keys(hosts).sort()) {
     const host = hosts[serverId];
     if (!host) continue;
@@ -117,8 +170,21 @@ export function mergeHostDocuments(hosts: Record<string, PinnedFolderHost>): {
     for (const [workspaceId, folderId] of Object.entries(document.assignments)) {
       folderIdByWorkspaceKey[`${serverId}:${workspaceId}`] = folderId;
     }
+    for (const folder of document.projectFolders ?? []) {
+      if (seenProjectFolders.has(folder.id)) continue;
+      seenProjectFolders.add(folder.id);
+      projectFolders.push(folder);
+    }
+    for (const [projectId, folderId] of Object.entries(document.projectAssignments ?? {})) {
+      folderIdByProjectKey[projectFolderKey(serverId, projectId)] = folderId;
+    }
   }
-  return { folders, folderIdByWorkspaceKey };
+  return { folders, folderIdByWorkspaceKey, projectFolders, folderIdByProjectKey };
+}
+
+/** How a project placement is keyed in `folderIdByProjectKey`. */
+export function projectFolderKey(serverId: string, projectId: string): string {
+  return `${serverId}:${projectId}`;
 }
 
 /** Recomputes the merged view after `hosts` changed, keeping identities when nothing moved. */
@@ -127,6 +193,17 @@ export function withHosts<S extends PinnedFoldersState>(
   hosts: Record<string, PinnedFolderHost>,
 ): S {
   const merged = mergeHostDocuments(hosts);
+  for (const { serverId, projectId, folderId } of state.pendingProjectFilings) {
+    const key = projectFolderKey(serverId, projectId);
+    if (folderId) merged.folderIdByProjectKey[key] = folderId;
+    else delete merged.folderIdByProjectKey[key];
+  }
+  const liveProjectFolderServerIds = Object.keys(hosts)
+    .filter((serverId) => {
+      const host = hosts[serverId];
+      return host?.status === "online" && host.supportsProjectFolders;
+    })
+    .sort();
   return {
     ...state,
     hosts,
@@ -134,7 +211,59 @@ export function withHosts<S extends PinnedFoldersState>(
     folderIdByWorkspaceKey: sameRecord(state.folderIdByWorkspaceKey, merged.folderIdByWorkspaceKey)
       ? state.folderIdByWorkspaceKey
       : merged.folderIdByWorkspaceKey,
+    projectFolders: sameFolders(state.projectFolders, merged.projectFolders)
+      ? state.projectFolders
+      : merged.projectFolders,
+    folderIdByProjectKey: sameRecord(state.folderIdByProjectKey, merged.folderIdByProjectKey)
+      ? state.folderIdByProjectKey
+      : merged.folderIdByProjectKey,
+    liveProjectFolderServerIds: sameStrings(
+      state.liveProjectFolderServerIds,
+      liveProjectFolderServerIds,
+    )
+      ? state.liveProjectFolderServerIds
+      : liveProjectFolderServerIds,
   };
+}
+
+/**
+ * Records a project move for a host that is away, replacing any earlier one for the same
+ * placement, or clears the placement's move.
+ */
+export function withPendingProjectFiling<S extends PinnedFoldersState>(
+  state: S,
+  filing: PendingProjectFiling,
+  action: "record" | "clear",
+): S {
+  const others = state.pendingProjectFilings.filter(
+    (entry) => entry.serverId !== filing.serverId || entry.projectId !== filing.projectId,
+  );
+  if (action === "clear" && others.length === state.pendingProjectFilings.length) return state;
+  return withHosts(
+    { ...state, pendingProjectFilings: action === "record" ? [...others, filing] : others },
+    state.hosts,
+  );
+}
+
+/**
+ * Adds moves read back from storage. A move made since the app started is newer than a stored one
+ * for the same placement, so it stays.
+ */
+export function withStoredPendingProjectFilings<S extends PinnedFoldersState>(
+  state: S,
+  stored: readonly PendingProjectFiling[],
+): S {
+  const placed = new Set(
+    state.pendingProjectFilings.map((entry) => projectFolderKey(entry.serverId, entry.projectId)),
+  );
+  const added = stored.filter(
+    (entry) => !placed.has(projectFolderKey(entry.serverId, entry.projectId)),
+  );
+  if (added.length === 0) return state;
+  return withHosts(
+    { ...state, pendingProjectFilings: [...added, ...state.pendingProjectFilings] },
+    state.hosts,
+  );
 }
 
 /**
@@ -149,7 +278,12 @@ export function acceptHostDocument(
 }
 
 export function emptyHost(status: PinnedFolderHost["status"]): PinnedFolderHost {
-  return { status, confirmed: EMPTY_PINNED_FOLDERS_DOCUMENT, pending: [] };
+  return {
+    status,
+    supportsProjectFolders: false,
+    confirmed: EMPTY_PINNED_FOLDERS_DOCUMENT,
+    pending: [],
+  };
 }
 
 /**
@@ -161,8 +295,17 @@ export function missingFolderChain(
   document: PinnedFoldersDocument,
   folderId: string | null,
 ): PinnedFolder[] {
+  return missingChainIn(folders, document.folders, folderId);
+}
+
+/** `missingFolderChain` for either tree: `hostFolders` is what the host holds of it. */
+export function missingChainIn(
+  folders: readonly PinnedFolder[],
+  hostFolders: readonly PinnedFolder[],
+  folderId: string | null,
+): PinnedFolder[] {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
-  const present = new Set(document.folders.map((folder) => folder.id));
+  const present = new Set(hostFolders.map((folder) => folder.id));
   const chain: PinnedFolder[] = [];
   const seen = new Set<string>();
   let current = folderId ? byId.get(folderId) : undefined;
@@ -258,6 +401,18 @@ export function toggleFolderCollapsed<S extends PinnedFoldersState>(state: S, fo
   };
 }
 
+/** Opens the given folders, keeping the state's identity when none of them was collapsed. */
+export function expandFolders<S extends PinnedFoldersState>(
+  state: S,
+  folderIds: readonly string[],
+): S {
+  const opening = new Set(folderIds);
+  const collapsedFolderIds = state.collapsedFolderIds.filter((id) => !opening.has(id));
+  return collapsedFolderIds.length === state.collapsedFolderIds.length
+    ? state
+    : { ...state, collapsedFolderIds };
+}
+
 export function mergePersistedPinnedFolders<S extends PinnedFoldersState>(
   persisted: unknown,
   current: S,
@@ -278,28 +433,33 @@ export function mergePersistedPinnedFolders<S extends PinnedFoldersState>(
   for (const [serverId, document] of Object.entries(result.data.hostDocuments ?? {})) {
     hosts[serverId] ??= {
       status: "offline",
+      supportsProjectFolders: false,
       confirmed: repairPinnedFoldersDocument(document),
       pending: [],
     };
   }
-  return withHosts(
-    {
-      ...current,
-      collapsedFolderIds: result.data.collapsedFolderIds ?? [],
-      migratedServerIds,
-      legacy:
-        legacy.folders.length > 0 || Object.keys(legacyFilings).length > 0
-          ? { folders: legacy.folders, folderIdByWorkspaceKey: legacyFilings }
-          : null,
-    },
-    hosts,
+  return withStoredPendingProjectFilings(
+    withHosts(
+      {
+        ...current,
+        collapsedFolderIds: result.data.collapsedFolderIds ?? [],
+        migratedServerIds,
+        legacy:
+          legacy.folders.length > 0 || Object.keys(legacyFilings).length > 0
+            ? { folders: legacy.folders, folderIdByWorkspaceKey: legacyFilings }
+            : null,
+      },
+      hosts,
+    ),
+    result.data.pendingProjectFilings ?? [],
   );
 }
 
 export function serializePinnedFolders(state: PinnedFoldersState): PersistedPinnedFolders {
   const hostDocuments = Object.fromEntries(
     Object.entries(state.hosts).flatMap(([serverId, host]) =>
-      host.status !== "unsupported" && host.confirmed.folders.length > 0
+      host.status !== "unsupported" &&
+      (host.confirmed.folders.length > 0 || (host.confirmed.projectFolders?.length ?? 0) > 0)
         ? [[serverId, host.confirmed] as const]
         : [],
     ),
@@ -330,6 +490,10 @@ function sameFolders(left: readonly PinnedFolder[], right: readonly PinnedFolder
       );
     })
   );
+}
+
+function sameStrings(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 function sameRecord(left: Record<string, string>, right: Record<string, string>): boolean {

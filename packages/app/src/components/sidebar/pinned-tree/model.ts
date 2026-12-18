@@ -1,5 +1,6 @@
 import type { PinnedFolder } from "@/stores/sidebar-pinned-folders-store";
 import { isFolderWithin } from "@/stores/sidebar-pinned-folders-store";
+import { buildFolderTree, type FolderTreeNode } from "@/components/sidebar/folder-tree";
 import {
   buildWorkspaceForest,
   flattenWorkspaceForest,
@@ -9,9 +10,7 @@ import {
 } from "@/components/sidebar/workspace-tree";
 
 /**
- * The Pinned section as a folder tree. Like a file manager, each level lists its folders first,
- * by name, then its pins in the pinned order. A pin filed in a folder that no longer exists falls
- * back to the root, so stale storage can never hide a pin.
+ * The Pinned section as a folder tree (see `buildFolderTree`), its pins in the pinned order.
  *
  * Handoffs nest the way they do everywhere else: a pin whose parent is also pinned sits under that
  * parent, in the parent's folder, whatever folder it was filed in on its own.
@@ -44,12 +43,6 @@ export interface PinnedTreeInput<T> {
   parentKeys: WorkspaceParentKeys;
 }
 
-const folderNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-
-export function compareFolders(left: PinnedFolder, right: PinnedFolder): number {
-  return folderNameCollator.compare(left.name, right.name) || left.id.localeCompare(right.id);
-}
-
 export function resolveWorkspaceFolderId(
   workspaceKey: string,
   folderIdByWorkspaceKey: Readonly<Record<string, string>>,
@@ -62,51 +55,40 @@ export function resolveWorkspaceFolderId(
 export function buildPinnedTree<T extends { workspaceKey: string }>(
   input: PinnedTreeInput<T>,
 ): PinnedTreeNode<T>[] {
-  const folderIds = new Set(input.folders.map((folder) => folder.id));
-  const collapsed = new Set(input.collapsedFolderIds);
-  const foldersByParent = new Map<string | null, PinnedFolder[]>();
-  for (const folder of input.folders) {
-    const parentId = folder.parentId && folderIds.has(folder.parentId) ? folder.parentId : null;
-    const siblings = foldersByParent.get(parentId);
-    if (siblings) siblings.push(folder);
-    else foldersByParent.set(parentId, [folder]);
-  }
   // Each forest root is filed by its own folder; its handoffs come along with it.
-  const workspacesByFolder = new Map<string | null, WorkspaceTreeNode<T>[]>();
-  for (const root of buildWorkspaceForest(input.workspaces, input.parentKeys)) {
-    const folderId = resolveWorkspaceFolderId(
-      root.workspace.workspaceKey,
-      input.folderIdByWorkspaceKey,
-      folderIds,
-    );
-    const siblings = workspacesByFolder.get(folderId);
-    if (siblings) siblings.push(root);
-    else workspacesByFolder.set(folderId, [root]);
-  }
+  const tree = buildFolderTree({
+    members: buildWorkspaceForest(input.workspaces, input.parentKeys),
+    folders: input.folders,
+    collapsedFolderIds: input.collapsedFolderIds,
+    folderIdOf: (root, folderIds) =>
+      resolveWorkspaceFolderId(
+        root.workspace.workspaceKey,
+        input.folderIdByWorkspaceKey,
+        folderIds,
+      ),
+    memberWeight: countBranch,
+  });
+  return tree.map(toPinnedNode);
+}
 
-  const visited = new Set<string>();
-  const buildLevel = (parentId: string | null, depth: number): PinnedTreeNode<T>[] => {
-    const folderNodes: PinnedTreeNode<T>[] = [];
-    for (const folder of (foldersByParent.get(parentId) ?? []).slice().sort(compareFolders)) {
-      // Storage is repaired on load; this only guards a cycle written in the same session.
-      if (visited.has(folder.id)) continue;
-      visited.add(folder.id);
-      const children = buildLevel(folder.id, depth + 1);
-      folderNodes.push({
-        kind: "folder",
-        folder,
-        depth,
-        collapsed: collapsed.has(folder.id),
-        workspaceCount: countWorkspaces(children),
-        children,
-      });
-    }
-    const workspaceNodes: PinnedTreeNode<T>[] = (workspacesByFolder.get(parentId) ?? []).map(
-      (node) => ({ kind: "workspace", workspace: node.workspace, node, depth, folderId: parentId }),
-    );
-    return [...folderNodes, ...workspaceNodes];
+function toPinnedNode<T>(node: FolderTreeNode<WorkspaceTreeNode<T>>): PinnedTreeNode<T> {
+  if (node.kind === "member") {
+    return {
+      kind: "workspace",
+      workspace: node.member.workspace,
+      node: node.member,
+      depth: node.depth,
+      folderId: node.folderId,
+    };
+  }
+  return {
+    kind: "folder",
+    folder: node.folder,
+    depth: node.depth,
+    collapsed: node.collapsed,
+    workspaceCount: node.memberCount,
+    children: node.children.map(toPinnedNode),
   };
-  return buildLevel(null, 0);
 }
 
 /** Folders in tree order, each labelled with its path so nesting reads in a flat list. */
@@ -133,14 +115,6 @@ export function listPinnedFolderPaths(
     "",
   );
   return result;
-}
-
-function countWorkspaces<T>(nodes: readonly PinnedTreeNode<T>[]): number {
-  let count = 0;
-  for (const node of nodes) {
-    count += node.kind === "workspace" ? countBranch(node.node) : node.workspaceCount;
-  }
-  return count;
 }
 
 function countBranch<T>(node: WorkspaceTreeNode<T>): number {

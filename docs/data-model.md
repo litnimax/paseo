@@ -65,7 +65,7 @@ $PASEO_HOME/
 │   ├── workspaces.json                  # Superseded registry, read once to create workspaces.v2.json
 │   ├── workspace-labels.json            # Shared host-local label catalog
 │   ├── workspace-labels.transaction.json # Recoverable catalog/assignment compound commit
-│   ├── pinned-folders.json              # Pinned folder tree and where this host's pins are filed
+│   ├── pinned-folders.json              # Sidebar folder trees (Pinned, projects) and their filings
 │   └── icons/                           # Host-local custom project icon images
 ├── runtime/
 │   └── managed-processes/
@@ -624,24 +624,34 @@ the workspace registry freezes every write and later label mutations fail with
 but may reflect the last acknowledged cache until restart. Workspace directory and catalog updates
 publish only after the commit point; publication failure does not roll durable state back.
 
-### Pinned folders
+### Pinned folders and project folders
 
 **Path:** `$PASEO_HOME/projects/pinned-folders.json`
 
-One document per host: the folder tree of the sidebar's Pinned section and a `workspaceId → folderId`
-map of where this host's pins are filed. Folder ids are minted by the app, not the host, so the same
+One document per host holding two folder trees: the sidebar's Pinned section, with a
+`workspaceId → folderId` map of where this host's pins are filed, and the projects under Workspaces
+(`projectFolders`, `projectAssignments`: `projectId → folderId`). The trees are separate fields, not
+one tree with a kind flag, because an app that predates project folders drops unknown fields and
+would otherwise show project folders in Pinned. Project changes have their own change kinds and are
+sent only to hosts with `features.workspaceProjectFolders`; a host that never had a project folder
+writes the document without those fields. Folder ids are minted by the app, not the host, so the same
 folder can live on several hosts: the app keeps one document per connected host and shows their
-union by id (`packages/app/src/stores/sidebar-pinned-folders-store/`). Filing a pin on a host that
-lacks the folder first copies the folder and its parents there. Where two hosts disagree about a
+union by id (`packages/app/src/stores/sidebar-pinned-folders-store/`). Filing a pin or a project on a
+host that lacks the folder first copies the folder and its parents there. A project seen on several
+hosts is filed on each. Where it lives on a connected host, only connected hosts' filings place it;
+the first of those by id with a folder still in the tree decides. A move made while one of its hosts
+is away waits on the device and goes to that host when it reconnects. Where two hosts disagree about a
 folder's name or parent, the host whose id sorts first wins on every client; an edit made while a
 host was offline is not replayed to it.
 
 The filing lives here, not on the workspace record, so the tree and its filings commit in one atomic
 write with no compound transaction to recover. Only a pinned workspace can be filed. The service
 listens to the workspace registry's mutations (wired in `bootstrap.ts`), so unpinning or removing a
-workspace through any path clears its filing and a pin always arrives in the root. Changes go
-through `applyPinnedFolderChange` in `packages/protocol/src/pinned-folders.ts`, which the app also
-runs to show a change before the host answers. A file that does not parse is left untouched and the
+workspace through any path clears its filing and a pin always arrives in the root. It listens to
+the project registry the same way: archiving or removing a project clears its filing, and startup
+drops the filings of projects that are no longer active. Changes go through
+`applyPinnedFolderChange` in `packages/protocol/src/pinned-folders.ts`, which the app also runs to
+show a change before the host answers. A file that does not parse is left untouched and the
 daemon starts without `features.workspacePinnedFolders`, so clients show no folders for that host
 until the file is fixed. Which folders are collapsed stays on the device. The app also keeps each
 host's last document on the device, to draw the tree before the host answers.

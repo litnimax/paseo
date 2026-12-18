@@ -1065,6 +1065,10 @@ async function assemblePaseoDaemon({
     {
       isWorkspacePinned: async (workspaceId) =>
         Boolean((await workspaceRegistry.get(workspaceId))?.pinnedAt),
+      isProjectActive: async (projectId) => {
+        const project = await projectRegistry.get(projectId);
+        return Boolean(project && !project.archivedAt);
+      },
     },
   );
   const github = createGitHubService();
@@ -1237,6 +1241,7 @@ async function assemblePaseoDaemon({
   const pinnedFolderService = await startPinnedFolders({
     service: pinnedFolderStore,
     workspaceRegistry,
+    projectRegistry,
     logger,
   });
   logger.info({ elapsed: elapsed() }, "Workspace registries bootstrapped");
@@ -2599,9 +2604,10 @@ export function connectIdleRuntimeCleanupConfig(
 async function startPinnedFolders(input: {
   service: PinnedFolderService;
   workspaceRegistry: FileBackedWorkspaceRegistry;
+  projectRegistry: FileBackedProjectRegistry;
   logger: Logger;
 }): Promise<PinnedFolderService | undefined> {
-  const { service, workspaceRegistry, logger } = input;
+  const { service, workspaceRegistry, projectRegistry, logger } = input;
   try {
     await service.initialize();
   } catch (error) {
@@ -2619,6 +2625,17 @@ async function startPinnedFolders(input: {
       );
     }
   });
+  projectRegistry.subscribeToMutations(async (mutation) => {
+    if (mutation.kind === "upsert") return;
+    try {
+      await service.forgetProject(mutation.projectId);
+    } catch (error) {
+      logger.warn(
+        { err: error, projectId: mutation.projectId },
+        "Failed to clear a project's folder",
+      );
+    }
+  });
   // Filings left by a write that failed, or by a daemon that stopped between the two files.
   try {
     const pinned = new Set(
@@ -2629,6 +2646,17 @@ async function startPinnedFolders(input: {
     await service.retainWorkspaces((workspaceId) => pinned.has(workspaceId));
   } catch (error) {
     logger.warn({ err: error }, "Failed to prune stale pinned folder filings");
+  }
+  // The same for projects archived or removed while the folder file missed the change.
+  try {
+    const active = new Set(
+      (await projectRegistry.list())
+        .filter((project) => !project.archivedAt)
+        .map((project) => project.projectId),
+    );
+    await service.retainProjects((projectId) => active.has(projectId));
+  } catch (error) {
+    logger.warn({ err: error }, "Failed to prune stale project folder filings");
   }
   return service;
 }

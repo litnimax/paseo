@@ -4598,6 +4598,8 @@ export const ServerInfoStatusPayloadSchema = z
         workspaceLabels: z.boolean().optional(),
         // COMPAT(workspacePinnedFolders): added in v0.16.0, remove gate after 2027-05-12.
         workspacePinnedFolders: z.boolean().optional(),
+        // COMPAT(workspaceProjectFolders): added in v0.21.5, remove gate after 2027-06-18.
+        workspaceProjectFolders: z.boolean().optional(),
         // COMPAT(operatorViewProfiles): added in v0.16.0, remove gate after 2027-05-13.
         operatorViewProfiles: z.boolean().optional(),
         // COMPAT(archivedAgentsFilter): added in v0.21.0, remove gate after 2027-06-08.

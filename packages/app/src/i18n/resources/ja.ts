@@ -1509,6 +1509,16 @@ export const ja: TranslationResources = {
         cancel: "キャンセル",
       },
     },
+    projectFolders: {
+      rootFolder: "ワークスペース（最上位）",
+      foldersNeedHost:
+        "プロジェクトをフォルダーにまとめるには、このバージョンに更新したホストに接続してください",
+      deleteFolderMessage:
+        "「{{name}}」を削除します。中のプロジェクトとサブフォルダーは 1 つ上の階層に移動します。",
+      settingsSection: "サイドバー",
+      settingLabel: "フォルダー",
+      settingHint: "Workspaces 内でのプロジェクトの場所",
+    },
     handoffs: {
       expand: "引き継ぎを表示",
       collapse: "引き継ぎを隠す",

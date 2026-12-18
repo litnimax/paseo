@@ -23,6 +23,11 @@ import {
 } from "@/utils/sidebar-shortcuts";
 import { statusWorkspaceGroups, type SidebarWorkspaceGroup } from "./sidebar-labels";
 import { buildPinnedTree, flattenVisiblePinnedWorkspaces } from "./pinned-tree/model";
+import {
+  buildProjectFolderTree,
+  flattenProjectFolderTree,
+  type ProjectFolderTreeNode,
+} from "./project-folders/model";
 import type { PinnedFoldersState } from "@/stores/sidebar-pinned-folders-store";
 import { orderWorkspacesAsForest, type WorkspaceParentKeys } from "./workspace-tree";
 import { resolveUngroupedSortForHosts, type SidebarSort } from "./sidebar-sort";
@@ -31,6 +36,7 @@ const UNGROUPED_GROUP_KEY = "all";
 /** The project-mode group of workspaces that belong to no project. Folds like any group. */
 export const NO_PROJECT_GROUP_KEY = "no-project";
 const EMPTY_WORKSPACE_GROUPS: SidebarWorkspaceGroup[] = [];
+const EMPTY_PROJECT_TREE: ProjectFolderTreeNode<SidebarProjectEntry>[] = [];
 
 export interface SidebarStructuralProjection {
   pinnedGroups: PinnedSidebarGroups;
@@ -50,6 +56,11 @@ export interface SidebarProjection {
    */
   projectIconTargets: SidebarProjectIconTarget[];
   shortcutModel: SidebarShortcutModel;
+  /**
+   * The unpinned projects as the folder tree project mode shows. Built here, once, so the rows and
+   * the shortcut numbers come from the same tree. Empty outside project mode.
+   */
+  projectTree: ProjectFolderTreeNode<SidebarProjectEntry>[];
 }
 
 export interface SidebarProjectionInput {
@@ -68,11 +79,18 @@ export interface SidebarProjectionInput {
   workspacesCollapsed: boolean;
   collapsedProjectKeys: ReadonlySet<string>;
   collapsedWorkspaceGroupKeys: ReadonlySet<string>;
-  /** How the device files its pins into folders; the shortcuts walk the folder tree. */
+  /** How pins and projects are filed into folders; the shortcuts walk both folder trees. */
   pinnedFolders: Pick<
     PinnedFoldersState,
-    "folders" | "folderIdByWorkspaceKey" | "collapsedFolderIds"
+    | "folders"
+    | "folderIdByWorkspaceKey"
+    | "projectFolders"
+    | "folderIdByProjectKey"
+    | "liveProjectFolderServerIds"
+    | "collapsedFolderIds"
   >;
+  /** A filter is narrowing the projects, so a folder it emptied is left out. */
+  hideEmptyProjectFolders: boolean;
   /** Handoff ancestry, so project-mode shortcuts follow the nested order on screen. */
   workspaceParentKeys: WorkspaceParentKeys;
   collapsedWorkspaceTreeKeys: ReadonlySet<string>;
@@ -118,10 +136,34 @@ export function buildSidebarWorkspaceGroups(input: {
   return buildWorkspaceGroups(input, unpinnedWorkspaces);
 }
 
+export function buildSidebarProjectTree(input: {
+  groupMode: SidebarGroupMode;
+  unpinnedProjects: readonly SidebarProjectEntry[];
+  pinnedFolders: Pick<
+    PinnedFoldersState,
+    "projectFolders" | "folderIdByProjectKey" | "liveProjectFolderServerIds" | "collapsedFolderIds"
+  >;
+  hideEmptyProjectFolders: boolean;
+}): ProjectFolderTreeNode<SidebarProjectEntry>[] {
+  if (input.groupMode !== "project") {
+    return EMPTY_PROJECT_TREE;
+  }
+  return buildProjectFolderTree({
+    projects: input.unpinnedProjects,
+    folders: input.pinnedFolders.projectFolders,
+    folderIdByProjectKey: input.pinnedFolders.folderIdByProjectKey,
+    liveServerIds: input.pinnedFolders.liveProjectFolderServerIds,
+    collapsedFolderIds: input.pinnedFolders.collapsedFolderIds,
+    hideEmptyFolders: input.hideEmptyProjectFolders,
+  });
+}
+
 export function buildSidebarShortcutModel(input: {
   groupMode: SidebarGroupMode;
   pinnedGroups: PinnedSidebarGroups;
   workspaceGroups: SidebarWorkspaceGroup[];
+  /** Project mode's folder tree, so the numbers follow the rows on screen. */
+  projectTree: readonly ProjectFolderTreeNode<SidebarProjectEntry>[];
   pinnedCollapsed: boolean;
   workspacesCollapsed: boolean;
   collapsedProjectKeys: ReadonlySet<string>;
@@ -139,7 +181,9 @@ export function buildSidebarShortcutModel(input: {
       workspaces: flattenVisiblePinnedWorkspaces(
         buildPinnedTree({
           workspaces: input.pinnedGroups.pinnedChats,
-          ...input.pinnedFolders,
+          folders: input.pinnedFolders.folders,
+          folderIdByWorkspaceKey: input.pinnedFolders.folderIdByWorkspaceKey,
+          collapsedFolderIds: input.pinnedFolders.collapsedFolderIds,
           parentKeys: input.workspaceParentKeys,
         }),
         input.collapsedWorkspaceTreeKeys,
@@ -148,7 +192,9 @@ export function buildSidebarShortcutModel(input: {
   }
   // Nothing under a folded Workspaces header is on screen to walk to.
   if (!input.workspacesCollapsed) {
-    sections.push(...workspaceSections(input, input.pinnedGroups, input.workspaceGroups));
+    sections.push(
+      ...workspaceSections(input, input.pinnedGroups, input.workspaceGroups, input.projectTree),
+    );
   }
   return buildSidebarShortcutSections({ sections });
 }
@@ -161,10 +207,17 @@ export function buildSidebarProjection(input: SidebarProjectionInput): SidebarPr
     pinnedWorkspaceOrder: input.pinnedWorkspaceOrder,
   });
   const workspaceGroups = buildSidebarWorkspaceGroups(input);
+  const projectTree = buildSidebarProjectTree({
+    groupMode: input.groupMode,
+    unpinnedProjects: structural.pinnedGroups.unpinnedProjects,
+    pinnedFolders: input.pinnedFolders,
+    hideEmptyProjectFolders: input.hideEmptyProjectFolders,
+  });
   const shortcutModel = buildSidebarShortcutModel({
     groupMode: input.groupMode,
     pinnedGroups: structural.pinnedGroups,
     workspaceGroups,
+    projectTree,
     pinnedCollapsed: input.pinnedCollapsed,
     workspacesCollapsed: input.workspacesCollapsed,
     collapsedProjectKeys: input.collapsedProjectKeys,
@@ -179,6 +232,7 @@ export function buildSidebarProjection(input: SidebarProjectionInput): SidebarPr
     workspaceGroups,
     projectIconTargets: structural.projectIconTargets,
     shortcutModel,
+    projectTree,
   };
 }
 
@@ -192,15 +246,18 @@ function workspaceSections(
   },
   pinnedGroups: PinnedSidebarGroups,
   workspaceGroups: SidebarWorkspaceGroup[],
+  projectTree: readonly ProjectFolderTreeNode<SidebarProjectEntry>[],
 ): SidebarShortcutSection[] {
   if (input.groupMode === "project") {
-    const projectSections = pinnedGroups.unpinnedProjects.map((project) => ({
+    // Projects in folder-tree order, so the numbers follow the rows; a collapsed folder hides
+    // its projects the way a collapsed project hides its workspaces.
+    const projectSections = flattenProjectFolderTree(projectTree).map(({ project, hidden }) => ({
       workspaces: orderWorkspacesAsForest(
         project.workspaces,
         input.workspaceParentKeys,
         input.collapsedWorkspaceTreeKeys,
       ),
-      collapsed: input.collapsedProjectKeys.has(project.viewKey),
+      collapsed: hidden || input.collapsedProjectKeys.has(project.viewKey),
     }));
     if (pinnedGroups.unpinnedUnownedWorkspaces.length === 0) {
       return projectSections;

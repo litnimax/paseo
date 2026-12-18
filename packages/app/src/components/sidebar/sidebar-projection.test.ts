@@ -7,6 +7,7 @@ import type {
 } from "@/hooks/use-sidebar-workspaces-list";
 import {
   buildSidebarProjection,
+  buildSidebarProjectTree,
   buildSidebarShortcutModel,
   buildSidebarStructuralProjection,
   buildSidebarWorkspaceGroups,
@@ -103,7 +104,15 @@ function projectionInput(options?: {
     workspacesCollapsed: options?.workspacesCollapsed ?? false,
     collapsedProjectKeys: new Set<string>(),
     collapsedWorkspaceGroupKeys: new Set<string>(),
-    pinnedFolders: { folders: [], folderIdByWorkspaceKey: {}, collapsedFolderIds: [] },
+    pinnedFolders: {
+      folders: [],
+      folderIdByWorkspaceKey: {},
+      projectFolders: [],
+      folderIdByProjectKey: {},
+      liveProjectFolderServerIds: ["srv"],
+      collapsedFolderIds: [] as string[],
+    },
+    hideEmptyProjectFolders: false,
     workspaceParentKeys: new Map<string, string>(),
     collapsedWorkspaceTreeKeys: new Set<string>(),
     t: i18n.t,
@@ -462,6 +471,12 @@ describe("buildSidebarProjection", () => {
         groupMode: "project",
         pinnedGroups: structural.pinnedGroups,
         workspaceGroups: groupsFirst,
+        projectTree: buildSidebarProjectTree({
+          groupMode: "project",
+          unpinnedProjects: structural.pinnedGroups.unpinnedProjects,
+          pinnedFolders: input.pinnedFolders,
+          hideEmptyProjectFolders: input.hideEmptyProjectFolders,
+        }),
         pinnedCollapsed: input.pinnedCollapsed,
         workspacesCollapsed: input.workspacesCollapsed,
         collapsedProjectKeys: input.collapsedProjectKeys,
@@ -477,5 +492,29 @@ describe("buildSidebarProjection", () => {
       expect(structural.projectIconTargets).toHaveLength(1);
       expect(structural.projectIconTargets[0]?.projectViewKey).toBe("project");
     });
+  });
+
+  it("numbers project-mode shortcuts in folder order and skips projects in a collapsed folder", () => {
+    const input = twoProjectInput("project");
+    const folder = { id: "pf_clients", name: "Clients", parentId: null };
+    const filed = {
+      ...input,
+      pinnedFolders: {
+        ...input.pinnedFolders,
+        projectFolders: [folder],
+        folderIdByProjectKey: { "srv:other-project": folder.id },
+      },
+    };
+
+    // The folder lists before the unfiled project, so its project is numbered first.
+    expect(
+      buildSidebarProjection(filed).shortcutModel.shortcutTargets.map((t) => t.workspaceId),
+    ).toEqual(["second", "first"]);
+    expect(
+      buildSidebarProjection({
+        ...filed,
+        pinnedFolders: { ...filed.pinnedFolders, collapsedFolderIds: [folder.id] },
+      }).shortcutModel.shortcutTargets.map((t) => t.workspaceId),
+    ).toEqual(["first"]);
   });
 });

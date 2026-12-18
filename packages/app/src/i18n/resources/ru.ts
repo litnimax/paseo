@@ -1519,6 +1519,16 @@ export const ru: TranslationResources = {
         cancel: "Отмена",
       },
     },
+    projectFolders: {
+      rootFolder: "Workspaces (верхний уровень)",
+      foldersNeedHost:
+        "Подключите хост, обновлённый до этой версии, чтобы группировать проекты в папки",
+      deleteFolderMessage:
+        "«{{name}}» будет удалена. Её проекты и вложенные папки переместятся на уровень выше.",
+      settingsSection: "Боковая панель",
+      settingLabel: "Папка",
+      settingHint: "Где проект находится в разделе Workspaces",
+    },
     handoffs: {
       expand: "Показать хэндоффы",
       collapse: "Скрыть хэндоффы",

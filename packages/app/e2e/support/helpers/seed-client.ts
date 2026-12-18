@@ -92,9 +92,14 @@ export interface SeedDaemonClient {
     teamMembers?: { id: string; name: string; color: "sky" | "teal" }[];
   }): Promise<unknown>;
   listPinnedFolders(): Promise<{
-    document: { folders: { id: string; name: string; parentId: string | null }[] };
+    document: {
+      folders: { id: string; name: string; parentId: string | null }[];
+      projectFolders?: { id: string; name: string; parentId: string | null }[];
+    };
   }>;
-  changePinnedFolder(input: { change: { kind: "delete"; folderId: string } }): Promise<unknown>;
+  changePinnedFolder(input: {
+    change: { kind: "delete" | "project_folder_delete"; folderId: string };
+  }): Promise<unknown>;
   archiveWorkspace(
     workspaceId: string,
   ): Promise<{ archivedAt: string | null; error: string | null }>;

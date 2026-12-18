@@ -1482,6 +1482,14 @@ export const zhCN: TranslationResources = {
         cancel: "取消",
       },
     },
+    projectFolders: {
+      rootFolder: "工作区（顶层）",
+      foldersNeedHost: "要将项目分组到文件夹，请连接已更新到此版本的主机",
+      deleteFolderMessage: "将删除“{{name}}”。其中的项目和子文件夹会上移一级。",
+      settingsSection: "侧边栏",
+      settingLabel: "文件夹",
+      settingHint: "项目在 Workspaces 中的位置",
+    },
     handoffs: {
       expand: "显示交接工作区",
       collapse: "隐藏交接工作区",

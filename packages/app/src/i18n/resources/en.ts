@@ -1505,6 +1505,15 @@ export const en = {
         cancel: "Cancel",
       },
     },
+    projectFolders: {
+      rootFolder: "Workspaces (top level)",
+      foldersNeedHost: "Connect a host updated to this version to group projects in folders",
+      deleteFolderMessage:
+        "“{{name}}” will be removed. Its projects and subfolders move up one level.",
+      settingsSection: "Sidebar",
+      settingLabel: "Folder",
+      settingHint: "Where the project sits under Workspaces",
+    },
     handoffs: {
       expand: "Show handoffs",
       collapse: "Hide handoffs",

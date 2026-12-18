@@ -1501,6 +1501,15 @@ export const ko: TranslationResources = {
         cancel: "취소",
       },
     },
+    projectFolders: {
+      rootFolder: "워크스페이스 (최상위)",
+      foldersNeedHost: "프로젝트를 폴더로 묶으려면 이 버전으로 업데이트한 호스트에 연결하세요",
+      deleteFolderMessage:
+        "“{{name}}” 폴더가 삭제됩니다. 안의 프로젝트와 하위 폴더는 한 단계 위로 이동합니다.",
+      settingsSection: "사이드바",
+      settingLabel: "폴더",
+      settingHint: "Workspaces에서 프로젝트가 놓이는 위치",
+    },
     handoffs: {
       expand: "핸드오프 표시",
       collapse: "핸드오프 숨기기",

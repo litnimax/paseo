@@ -9,9 +9,13 @@ import {
   legacyHandoverChanges,
   mergeHostDocuments,
   mergePersistedPinnedFolders,
+  PersistedPendingProjectFilingsSchema,
   missingFolderChain,
+  missingChainIn,
   serializePinnedFolders,
+  withStoredPendingProjectFilings,
   withHosts,
+  withPendingProjectFiling,
   type PinnedFolderHost,
 } from "./state";
 
@@ -21,6 +25,7 @@ const acme = { id: "acme", name: "Acme", parentId: "clients" };
 function host(document: Partial<PinnedFoldersDocument>, pending: PinnedFolderHost["pending"] = []) {
   return {
     status: "online" as const,
+    supportsProjectFolders: true,
     confirmed: { folders: [], assignments: {}, revision: 1, ...document },
     pending,
   };
@@ -160,11 +165,97 @@ describe("Pinned folders kept by hosts", () => {
 
     expect(restored.hosts["srv-a"]).toEqual({
       status: "offline",
+      supportsProjectFolders: false,
       confirmed: document,
       pending: [],
     });
     expect(restored.folders).toEqual([clients]);
     expect(restored.folderIdByWorkspaceKey).toEqual({ "srv-a:w1": "clients" });
     expect(forgetHost(restored, "srv-a").folders).toEqual([]);
+  });
+
+  it("merges project folders apart from Pinned folders and files each project under its host", () => {
+    const merged = mergeHostDocuments({
+      "srv-b": host({
+        projectFolders: [clients, { ...acme, name: "Stale" }],
+        projectAssignments: { p2: "acme" },
+      }),
+      "srv-a": host({ projectFolders: [clients, acme], projectAssignments: { p1: "clients" } }),
+    });
+
+    expect(merged.folders).toEqual([]);
+    expect(merged.projectFolders).toEqual([clients, acme]);
+    expect(merged.folderIdByProjectKey).toEqual({ "srv-a:p1": "clients", "srv-b:p2": "acme" });
+  });
+
+  it("asks a host for the folders of a tree it lacks, parents first", () => {
+    expect(missingChainIn([clients, acme], [], "acme")).toEqual([clients, acme]);
+    expect(missingChainIn([clients, acme], [clients], "acme")).toEqual([acme]);
+  });
+
+  it("shows a move queued for an away host over its cached filing, and keeps it across a restart", () => {
+    const offline = {
+      ...host({ projectFolders: [clients], projectAssignments: { p1: "clients" } }),
+    };
+    const state = withHosts(EMPTY_PINNED_FOLDERS_STATE, {
+      "srv-a": { ...offline, status: "offline" as const, supportsProjectFolders: false },
+      "srv-b": host({}),
+    });
+    expect(state.liveProjectFolderServerIds).toEqual(["srv-b"]);
+    expect(state.folderIdByProjectKey).toEqual({ "srv-a:p1": "clients" });
+
+    const moved = withPendingProjectFiling(
+      state,
+      { serverId: "srv-a", projectId: "p1", folderId: null },
+      "record",
+    );
+    expect(moved.folderIdByProjectKey).toEqual({});
+
+    // The move is stored under its own key: the main document stays readable by builds whose
+    // schema rejects fields it does not know.
+    expect(serializePinnedFolders(moved)).not.toHaveProperty("pendingProjectFilings");
+    const stored = PersistedPendingProjectFilingsSchema.parse(
+      JSON.parse(JSON.stringify(moved.pendingProjectFilings)),
+    );
+    const restored = withStoredPendingProjectFilings(
+      mergePersistedPinnedFolders(serializePinnedFolders(moved), EMPTY_PINNED_FOLDERS_STATE),
+      stored,
+    );
+    expect(restored.pendingProjectFilings).toEqual([
+      { serverId: "srv-a", projectId: "p1", folderId: null },
+    ]);
+    expect(restored.folderIdByProjectKey).toEqual({});
+
+    const sent = withPendingProjectFiling(
+      restored,
+      { serverId: "srv-a", projectId: "p1", folderId: null },
+      "clear",
+    );
+    expect(sent.folderIdByProjectKey).toEqual({ "srv-a:p1": "clients" });
+  });
+
+  it("keeps a move made since start over a stored one for the same project", () => {
+    const fresh = withPendingProjectFiling(
+      EMPTY_PINNED_FOLDERS_STATE,
+      { serverId: "srv-a", projectId: "p1", folderId: "acme" },
+      "record",
+    );
+
+    const restored = withStoredPendingProjectFilings(fresh, [
+      { serverId: "srv-a", projectId: "p1", folderId: "clients" },
+      { serverId: "srv-a", projectId: "p2", folderId: "clients" },
+    ]);
+
+    expect(restored.folderIdByProjectKey).toEqual({ "srv-a:p1": "acme", "srv-a:p2": "clients" });
+  });
+
+  // COMPAT(projectFolderFilingsKey): remove with the shim after 2027-06-18.
+  it("reads project moves an earlier build kept in the main document", () => {
+    const restored = mergePersistedPinnedFolders(
+      { pendingProjectFilings: [{ serverId: "srv-a", projectId: "p1", folderId: "clients" }] },
+      EMPTY_PINNED_FOLDERS_STATE,
+    );
+
+    expect(restored.folderIdByProjectKey).toEqual({ "srv-a:p1": "clients" });
   });
 });

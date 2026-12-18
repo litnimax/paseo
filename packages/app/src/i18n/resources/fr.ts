@@ -1525,6 +1525,16 @@ export const fr: TranslationResources = {
         cancel: "Annuler",
       },
     },
+    projectFolders: {
+      rootFolder: "Espaces de travail (niveau supérieur)",
+      foldersNeedHost:
+        "Connectez un hôte mis à jour vers cette version pour regrouper les projets dans des dossiers",
+      deleteFolderMessage:
+        "« {{name}} » sera supprimé. Ses projets et sous-dossiers remontent d’un niveau.",
+      settingsSection: "Barre latérale",
+      settingLabel: "Dossier",
+      settingHint: "Emplacement du projet dans Workspaces",
+    },
     handoffs: {
       expand: "Afficher les relais",
       collapse: "Masquer les relais",

@@ -1531,6 +1531,15 @@ export const es: TranslationResources = {
         cancel: "Cancelar",
       },
     },
+    projectFolders: {
+      rootFolder: "Espacios de trabajo (nivel superior)",
+      foldersNeedHost:
+        "Conecta un host actualizado a esta versión para agrupar proyectos en carpetas",
+      deleteFolderMessage: "«{{name}}» se eliminará. Sus proyectos y subcarpetas suben un nivel.",
+      settingsSection: "Barra lateral",
+      settingLabel: "Carpeta",
+      settingHint: "Dónde aparece el proyecto en Workspaces",
+    },
     handoffs: {
       expand: "Mostrar traspasos",
       collapse: "Ocultar traspasos",

@@ -828,6 +828,9 @@ export class DirectorySync {
       client,
       // COMPAT(workspacePinnedFolders): added in v0.16.0, remove gate after 2027-05-12.
       supported: client.getLastServerInfoMessage()?.features?.workspacePinnedFolders === true,
+      // COMPAT(workspaceProjectFolders): added in v0.21.5, remove gate after 2027-06-18.
+      supportsProjectFolders:
+        client.getLastServerInfoMessage()?.features?.workspaceProjectFolders === true,
     });
   }
 

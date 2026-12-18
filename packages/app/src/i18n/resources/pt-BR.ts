@@ -1521,6 +1521,15 @@ export const ptBR: TranslationResources = {
         cancel: "Cancelar",
       },
     },
+    projectFolders: {
+      rootFolder: "Workspaces (nível superior)",
+      foldersNeedHost:
+        "Conecte um host atualizado para esta versão para agrupar projetos em pastas",
+      deleteFolderMessage: "“{{name}}” será removida. Seus projetos e subpastas sobem um nível.",
+      settingsSection: "Barra lateral",
+      settingLabel: "Pasta",
+      settingHint: "Onde o projeto fica em Workspaces",
+    },
     handoffs: {
       expand: "Mostrar repasses",
       collapse: "Ocultar repasses",

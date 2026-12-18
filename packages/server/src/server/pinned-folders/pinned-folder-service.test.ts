@@ -171,4 +171,113 @@ describe("pinned folders on the host", () => {
 
     expect(service.snapshot()).toMatchObject({ assignments: {}, revision: 1 });
   });
+
+  test("keeps project folders in their own tree, apart from Pinned", async () => {
+    const service = await freshService();
+    await service.apply({ kind: "upsert", folder: { id: "pf_pin", name: "Pins", parentId: null } });
+    await service.apply({
+      kind: "project_folder_upsert",
+      folder: { id: "pf_clients", name: "Clients", parentId: null },
+    });
+    await service.apply({
+      kind: "project_folder_upsert",
+      folder: { id: "pf_acme", name: "Acme", parentId: "pf_clients" },
+    });
+    const committed = await service.apply({
+      kind: "project_assign",
+      projectId: "prj_a",
+      folderId: "pf_acme",
+    });
+
+    expect(committed).toEqual({
+      folders: [{ id: "pf_pin", name: "Pins", parentId: null }],
+      assignments: {},
+      projectFolders: [
+        { id: "pf_clients", name: "Clients", parentId: null },
+        { id: "pf_acme", name: "Acme", parentId: "pf_clients" },
+      ],
+      projectAssignments: { prj_a: "pf_acme" },
+      revision: 4,
+    });
+    expect((await freshService()).snapshot()).toEqual(committed);
+
+    // A project folder cannot sit under a Pinned folder, nor a project be filed in one.
+    await expect(
+      service.apply({
+        kind: "project_folder_upsert",
+        folder: { id: "pf_x", name: "X", parentId: "pf_pin" },
+      }),
+    ).rejects.toMatchObject({ code: "unknown_folder" });
+    await expect(
+      service.apply({ kind: "project_assign", projectId: "prj_a", folderId: "pf_pin" }),
+    ).rejects.toMatchObject({ code: "unknown_folder" });
+  });
+
+  test("deleting a project folder moves its projects up, and a removed project leaves its folder", async () => {
+    const service = await freshService();
+    await service.apply({
+      kind: "project_folder_upsert",
+      folder: { id: "pf_clients", name: "Clients", parentId: null },
+    });
+    await service.apply({
+      kind: "project_folder_upsert",
+      folder: { id: "pf_acme", name: "Acme", parentId: "pf_clients" },
+    });
+    await service.apply({ kind: "project_assign", projectId: "prj_a", folderId: "pf_acme" });
+    await service.apply({ kind: "project_assign", projectId: "prj_b", folderId: "pf_acme" });
+
+    await service.apply({ kind: "project_folder_delete", folderId: "pf_acme" });
+    expect(service.snapshot()).toMatchObject({
+      projectFolders: [{ id: "pf_clients", name: "Clients", parentId: null }],
+      projectAssignments: { prj_a: "pf_clients", prj_b: "pf_clients" },
+    });
+
+    await service.forgetProject("prj_a");
+    expect(service.snapshot().projectAssignments).toEqual({ prj_b: "pf_clients" });
+  });
+
+  test("files only a project the host knows", async () => {
+    const service = new PinnedFolderService(filePath, {
+      isProjectActive: async (projectId) => projectId === "prj_live",
+    });
+    await service.initialize();
+    await service.apply({
+      kind: "project_folder_upsert",
+      folder: { id: "pf_clients", name: "Clients", parentId: null },
+    });
+
+    await expect(
+      service.apply({ kind: "project_assign", projectId: "prj_gone", folderId: "pf_clients" }),
+    ).rejects.toMatchObject({ code: "unknown_project" });
+    await service.apply({ kind: "project_assign", projectId: "prj_live", folderId: "pf_clients" });
+
+    expect(service.snapshot().projectAssignments).toEqual({ prj_live: "pf_clients" });
+  });
+
+  test("a host without project folders keeps writing the document older apps read", async () => {
+    const service = await freshService();
+    await service.apply({ kind: "upsert", folder: { id: "f1", name: "Clients", parentId: null } });
+    await service.forgetProject("prj_a");
+
+    const written = JSON.parse(await readFile(filePath, "utf8"));
+    expect(written).toEqual({
+      folders: [{ id: "f1", name: "Clients", parentId: null }],
+      assignments: {},
+      revision: 1,
+    });
+  });
+
+  test("drops the filings of projects that are no longer active at startup", async () => {
+    const service = await freshService();
+    await service.apply({
+      kind: "project_folder_upsert",
+      folder: { id: "pf_clients", name: "Clients", parentId: null },
+    });
+    await service.apply({ kind: "project_assign", projectId: "prj_live", folderId: "pf_clients" });
+    await service.apply({ kind: "project_assign", projectId: "prj_gone", folderId: "pf_clients" });
+
+    await service.retainProjects((projectId) => projectId === "prj_live");
+
+    expect(service.snapshot().projectAssignments).toEqual({ prj_live: "pf_clients" });
+  });
 });

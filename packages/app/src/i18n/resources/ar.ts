@@ -1506,6 +1506,15 @@ export const ar: TranslationResources = {
         cancel: "إلغاء",
       },
     },
+    projectFolders: {
+      rootFolder: "مساحات العمل (المستوى الأعلى)",
+      foldersNeedHost: "لتجميع المشاريع في مجلدات، اتصل بمضيف محدَّث إلى هذا الإصدار",
+      deleteFolderMessage:
+        'ستتم إزالة "{{name}}". تنتقل مشاريعه ومجلداته الفرعية مستوى واحدًا للأعلى.',
+      settingsSection: "الشريط الجانبي",
+      settingLabel: "المجلد",
+      settingHint: "موضع المشروع ضمن Workspaces",
+    },
     handoffs: {
       expand: "إظهار عمليات التسليم",
       collapse: "إخفاء عمليات التسليم",

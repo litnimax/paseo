@@ -2626,6 +2626,8 @@ export class VoiceAssistantWebSocketServer {
         ...(this.workspaceLabelService ? { workspaceLabels: true } : {}),
         // COMPAT(workspacePinnedFolders): added in v0.16.0, remove gate after 2027-05-12.
         ...(this.pinnedFolderService ? { workspacePinnedFolders: true } : {}),
+        // COMPAT(workspaceProjectFolders): added in v0.21.5, remove gate after 2027-06-18.
+        ...(this.pinnedFolderService ? { workspaceProjectFolders: true } : {}),
         // COMPAT(operatorViewProfiles): added in v0.16.0, remove gate after 2027-05-13.
         ...(this.operatorViewStore ? { operatorViewProfiles: true } : {}),
         // COMPAT(discoveryQuery): added in v0.20.x, remove gate after 2027-06-06.

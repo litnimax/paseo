@@ -1,9 +1,11 @@
 import { z } from "zod";
 
 /**
- * Folders in the sidebar's Pinned section, as a host stores them.
+ * Folders in the sidebar, as a host stores them: one tree for the Pinned section and one for the
+ * projects under Workspaces.
  *
- * A host keeps one small document: its folder tree and which of its workspaces are filed where.
+ * A host keeps one small document: both folder trees, which of its pinned workspaces are filed
+ * where, and which of its projects are filed where.
  * The app holds one per host and merges them by folder id, so a folder made once shows up on
  * every client and lives on every host that has pins in it. Both sides apply changes through
  * `applyPinnedFolderChange`: the daemon to commit them, the app to show them before the host
@@ -20,6 +22,14 @@ export const PinnedFoldersDocumentSchema = z.object({
   folders: z.array(PinnedFolderSchema),
   /** workspaceId -> folder id. A pin with no entry lives in the Pinned root. */
   assignments: z.record(z.string(), z.string()),
+  /**
+   * The tree that groups projects under Workspaces. Separate from `folders`, so an app that only
+   * knows Pinned folders never shows a project folder in Pinned.
+   */
+  // COMPAT(workspaceProjectFolders): optional because older hosts omit it; added in v0.21.5.
+  projectFolders: z.array(PinnedFolderSchema).optional(),
+  /** projectId -> project folder id. A project with no entry lives in the Workspaces root. */
+  projectAssignments: z.record(z.string(), z.string()).optional(),
   /** Bumped on every committed change, so a reader can drop a document older than its own. */
   revision: z.number().int().nonnegative(),
 });
@@ -33,6 +43,16 @@ export const PinnedFolderChangeSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("assign"),
     workspaceId: z.string(),
+    folderId: z.string().nullable(),
+  }),
+  /** `upsert` for the project tree. Sent only to hosts with `features.workspaceProjectFolders`. */
+  z.object({ kind: z.literal("project_folder_upsert"), folder: PinnedFolderSchema }),
+  /** Its subfolders and projects move up to its parent. */
+  z.object({ kind: z.literal("project_folder_delete"), folderId: z.string() }),
+  /** Files a project; null files it back in the Workspaces root. */
+  z.object({
+    kind: z.literal("project_assign"),
+    projectId: z.string(),
     folderId: z.string().nullable(),
   }),
 ]);
@@ -54,7 +74,8 @@ export type PinnedFolderChangeErrorCode =
   | "unknown_folder"
   | "folder_cycle"
   /** Only a pinned workspace can be filed, so nothing stays filed after an unpin or a removal. */
-  | "workspace_not_pinned";
+  | "workspace_not_pinned"
+  | "unknown_project";
 
 export class PinnedFolderChangeError extends Error {
   constructor(
@@ -98,11 +119,28 @@ export function applyPinnedFolderChange(
 ): PinnedFoldersDocument {
   switch (change.kind) {
     case "upsert":
-      return upsertFolder(document, change.folder);
+      return withPinnedTree(document, upsertFolder(pinnedTree(document), change.folder));
     case "delete":
-      return deleteFolder(document, change.folderId);
+      return withPinnedTree(document, deleteFolder(pinnedTree(document), change.folderId));
     case "assign":
-      return assignWorkspace(document, change.workspaceId, change.folderId);
+      return withPinnedTree(
+        document,
+        assignMember(
+          pinnedTree(document),
+          change.workspaceId,
+          change.folderId,
+          "workspace_not_pinned",
+        ),
+      );
+    case "project_folder_upsert":
+      return withProjectTree(document, upsertFolder(projectTree(document), change.folder));
+    case "project_folder_delete":
+      return withProjectTree(document, deleteFolder(projectTree(document), change.folderId));
+    case "project_assign":
+      return withProjectTree(
+        document,
+        assignMember(projectTree(document), change.projectId, change.folderId, "unknown_project"),
+      );
   }
 }
 
@@ -111,7 +149,21 @@ export function forgetPinnedWorkspace(
   document: PinnedFoldersDocument,
   workspaceId: string,
 ): PinnedFoldersDocument {
-  return assignWorkspace(document, workspaceId, null);
+  return withPinnedTree(
+    document,
+    assignMember(pinnedTree(document), workspaceId, null, "workspace_not_pinned"),
+  );
+}
+
+/** A removed project leaves its folder, so adding it again starts in the Workspaces root. */
+export function forgetFiledProject(
+  document: PinnedFoldersDocument,
+  projectId: string,
+): PinnedFoldersDocument {
+  return withProjectTree(
+    document,
+    assignMember(projectTree(document), projectId, null, "unknown_project"),
+  );
 }
 
 /**
@@ -122,8 +174,53 @@ export function forgetPinnedWorkspace(
 export function repairPinnedFoldersDocument(
   document: PinnedFoldersDocument,
 ): PinnedFoldersDocument {
-  const folderIds = new Set(document.folders.map((folder) => folder.id));
-  const withKnownParents = document.folders.map((folder) =>
+  return withProjectTree(
+    withPinnedTree(document, repairTree(pinnedTree(document))),
+    repairTree(projectTree(document)),
+  );
+}
+
+/** One folder tree and what is filed in it: pins for Pinned, projects for Workspaces. */
+interface FolderTree {
+  folders: PinnedFolder[];
+  /** Member id (workspace or project) -> folder id. */
+  assignments: Record<string, string>;
+}
+
+function pinnedTree(document: PinnedFoldersDocument): FolderTree {
+  return { folders: document.folders, assignments: document.assignments };
+}
+
+function projectTree(document: PinnedFoldersDocument): FolderTree {
+  return {
+    folders: document.projectFolders ?? [],
+    assignments: document.projectAssignments ?? {},
+  };
+}
+
+function withPinnedTree(document: PinnedFoldersDocument, tree: FolderTree): PinnedFoldersDocument {
+  if (tree.folders === document.folders && tree.assignments === document.assignments) {
+    return document;
+  }
+  return { ...document, folders: tree.folders, assignments: tree.assignments };
+}
+
+function withProjectTree(document: PinnedFoldersDocument, tree: FolderTree): PinnedFoldersDocument {
+  const current = projectTree(document);
+  if (tree.folders === current.folders && tree.assignments === current.assignments) {
+    return document;
+  }
+  // A host that never had a project folder keeps writing the document older apps expect.
+  const empty = tree.folders.length === 0 && Object.keys(tree.assignments).length === 0;
+  if (empty && document.projectFolders === undefined && document.projectAssignments === undefined) {
+    return document;
+  }
+  return { ...document, projectFolders: tree.folders, projectAssignments: tree.assignments };
+}
+
+function repairTree(tree: FolderTree): FolderTree {
+  const folderIds = new Set(tree.folders.map((folder) => folder.id));
+  const withKnownParents = tree.folders.map((folder) =>
     folder.parentId && !folderIds.has(folder.parentId) ? rootFolder(folder) : folder,
   );
   const folders = withKnownParents.map((folder) =>
@@ -131,36 +228,33 @@ export function repairPinnedFoldersDocument(
       ? rootFolder(folder)
       : folder,
   );
-  return {
-    folders,
-    assignments: assignmentsFrom(
-      Object.entries(document.assignments).filter(([, folderId]) => folderIds.has(folderId)),
-    ),
-    revision: document.revision,
-  };
+  const entries = Object.entries(tree.assignments);
+  const kept = entries.filter(([, folderId]) => folderIds.has(folderId));
+  const changed =
+    kept.length !== entries.length ||
+    folders.some((folder, index) => folder !== tree.folders[index]);
+  return changed ? { folders, assignments: assignmentsFrom(kept) } : tree;
 }
 
 function rootFolder(folder: PinnedFolder): PinnedFolder {
   return { id: folder.id, name: folder.name, parentId: null };
 }
 
-// Workspace ids come from clients. Built from entries and read through `Object.hasOwn`, the map
-// never mistakes an inherited member such as `constructor` for a filing.
+// Workspace and project ids come from clients. Built from entries and read through
+// `Object.hasOwn`, the map never mistakes an inherited member such as `constructor` for a filing.
 function assignmentsFrom(entries: Iterable<readonly [string, string]>): Record<string, string> {
   return Object.fromEntries(entries);
 }
 
-function assignedFolderId(document: PinnedFoldersDocument, workspaceId: string): string | null {
-  return Object.hasOwn(document.assignments, workspaceId)
-    ? (document.assignments[workspaceId] ?? null)
-    : null;
+function assignedFolderId(tree: FolderTree, memberId: string): string | null {
+  return Object.hasOwn(tree.assignments, memberId) ? (tree.assignments[memberId] ?? null) : null;
 }
 
-function hasFolder(document: PinnedFoldersDocument, folderId: string): boolean {
-  return document.folders.some((folder) => folder.id === folderId);
+function hasFolder(tree: FolderTree, folderId: string): boolean {
+  return tree.folders.some((folder) => folder.id === folderId);
 }
 
-function upsertFolder(document: PinnedFoldersDocument, input: PinnedFolder): PinnedFoldersDocument {
+function upsertFolder(document: FolderTree, input: PinnedFolder): FolderTree {
   const name = normalizePinnedFolderName(input.name);
   if (!input.id.trim() || !name) {
     throw new PinnedFolderChangeError("invalid_name", "A folder needs an id and a name");
@@ -189,7 +283,7 @@ function upsertFolder(document: PinnedFoldersDocument, input: PinnedFolder): Pin
   };
 }
 
-function deleteFolder(document: PinnedFoldersDocument, folderId: string): PinnedFoldersDocument {
+function deleteFolder(document: FolderTree, folderId: string): FolderTree {
   const deleted = document.folders.find((folder) => folder.id === folderId);
   if (!deleted) return document;
   const folders: PinnedFolder[] = [];
@@ -202,31 +296,32 @@ function deleteFolder(document: PinnedFoldersDocument, folderId: string): Pinned
     );
   }
   const assignments = assignmentsFrom(
-    Object.entries(document.assignments).flatMap(([workspaceId, assigned]) => {
-      if (assigned !== folderId) return [[workspaceId, assigned] as const];
-      return deleted.parentId ? [[workspaceId, deleted.parentId] as const] : [];
+    Object.entries(document.assignments).flatMap(([memberId, assigned]) => {
+      if (assigned !== folderId) return [[memberId, assigned] as const];
+      return deleted.parentId ? [[memberId, deleted.parentId] as const] : [];
     }),
   );
-  return { ...document, folders, assignments };
+  return { folders, assignments };
 }
 
-function assignWorkspace(
-  document: PinnedFoldersDocument,
-  workspaceId: string,
+function assignMember(
+  document: FolderTree,
+  memberId: string,
   folderId: string | null,
-): PinnedFoldersDocument {
+  unknownMemberCode: "workspace_not_pinned" | "unknown_project",
+): FolderTree {
   if (folderId !== null && !hasFolder(document, folderId)) {
     throw new PinnedFolderChangeError("unknown_folder", `Unknown folder ${folderId}`);
   }
-  if (assignedFolderId(document, workspaceId) === folderId) return document;
-  // No workspace is named `__proto__` or `constructor`, and stored as a key such a name would
-  // not survive a reload of the document.
-  if (workspaceId in Object.prototype) {
-    throw new PinnedFolderChangeError("workspace_not_pinned", `Unknown workspace ${workspaceId}`);
+  if (assignedFolderId(document, memberId) === folderId) return document;
+  // No workspace or project is named `__proto__` or `constructor`, and stored as a key such a
+  // name would not survive a reload of the document.
+  if (memberId in Object.prototype) {
+    throw new PinnedFolderChangeError(unknownMemberCode, `Unknown id ${memberId}`);
   }
-  const others = Object.entries(document.assignments).filter(([key]) => key !== workspaceId);
+  const others = Object.entries(document.assignments).filter(([key]) => key !== memberId);
   return {
-    ...document,
-    assignments: assignmentsFrom(folderId === null ? others : [...others, [workspaceId, folderId]]),
+    folders: document.folders,
+    assignments: assignmentsFrom(folderId === null ? others : [...others, [memberId, folderId]]),
   };
 }

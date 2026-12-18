@@ -28,10 +28,12 @@ import { useSidebarOrderStore } from "@/stores/sidebar-order-store";
 import { useSidebarPinnedFoldersStore } from "@/stores/sidebar-pinned-folders-store";
 import type { SidebarShortcutModel } from "@/utils/sidebar-shortcuts";
 import {
+  buildSidebarProjectTree,
   buildSidebarShortcutModel,
   buildSidebarStructuralProjection,
   buildSidebarWorkspaceGroups,
 } from "./sidebar-projection";
+import { collapsedProjectFolderIds, type ProjectFolderTreeNode } from "./project-folders/model";
 import type { SidebarProjectIconTarget } from "@/utils/sidebar-project-row-model";
 import { filterWorkspacesByLabels, type SidebarWorkspaceGroup } from "./sidebar-labels";
 import { filterWorkspacesByProjects, resolveActiveProjectFilters } from "./sidebar-project-filter";
@@ -153,6 +155,8 @@ export interface SidebarListModel extends SidebarWorkspacesListResult {
   workspaceGroups: SidebarWorkspaceGroup[];
   projectIconTargets: SidebarProjectIconTarget[];
   pinnedGroups: PinnedSidebarGroups;
+  /** The unpinned projects as project mode's folder tree; empty in other modes. */
+  projectTree: ProjectFolderTreeNode<SidebarProjectEntry>[];
   collapsedProjectKeys: ReadonlySet<string>;
   toggleProjectCollapsed: (projectViewKey: string) => void;
   /** Handoff ancestry of the visible workspaces. Identity changes only when a parent does. */
@@ -206,9 +210,29 @@ export function SidebarModelProvider({
     (state) => state.folderIdByWorkspaceKey,
   );
   const collapsedFolderIds = useSidebarPinnedFoldersStore((state) => state.collapsedFolderIds);
+  const projectFolders = useSidebarPinnedFoldersStore((state) => state.projectFolders);
+  const folderIdByProjectKey = useSidebarPinnedFoldersStore((state) => state.folderIdByProjectKey);
+  const liveProjectFolderServerIds = useSidebarPinnedFoldersStore(
+    (state) => state.liveProjectFolderServerIds,
+  );
+  const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const pinnedFolders = useMemo(
-    () => ({ folders: pinnedFolderList, folderIdByWorkspaceKey, collapsedFolderIds }),
-    [collapsedFolderIds, folderIdByWorkspaceKey, pinnedFolderList],
+    () => ({
+      folders: pinnedFolderList,
+      folderIdByWorkspaceKey,
+      projectFolders,
+      folderIdByProjectKey,
+      liveProjectFolderServerIds,
+      collapsedFolderIds,
+    }),
+    [
+      collapsedFolderIds,
+      folderIdByProjectKey,
+      folderIdByWorkspaceKey,
+      liveProjectFolderServerIds,
+      pinnedFolderList,
+      projectFolders,
+    ],
   );
   const toggleProjectCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.toggleProjectCollapsed,
@@ -325,6 +349,12 @@ export function SidebarModelProvider({
     pinnedWorkspaceKeys: pinnedKeys.pinnedWorkspaceKeys,
     groupMode,
   });
+  useRevealOpenProjectFolder({
+    entries: filteredWorkspaceEntriesByKey,
+    projects: filteredProjects,
+    pinnedWorkspaceKeys: pinnedKeys.pinnedWorkspaceKeys,
+    groupMode,
+  });
   const structuralProjection = useMemo(
     () =>
       buildSidebarStructuralProjection({
@@ -359,12 +389,26 @@ export function SidebarModelProvider({
       workspaceSort,
     ],
   );
+  // A filter narrows the projects; a folder it emptied is noise until the filter is cleared.
+  const hideEmptyProjectFolders =
+    hasActiveHostFilter || hasActiveProjectFilter || hasActiveLabelFilter;
+  const projectTree = useMemo(
+    () =>
+      buildSidebarProjectTree({
+        groupMode,
+        unpinnedProjects: structuralProjection.pinnedGroups.unpinnedProjects,
+        pinnedFolders,
+        hideEmptyProjectFolders,
+      }),
+    [groupMode, hideEmptyProjectFolders, pinnedFolders, structuralProjection.pinnedGroups],
+  );
   const shortcutModel = useMemo(
     () =>
       buildSidebarShortcutModel({
         groupMode,
         pinnedGroups: structuralProjection.pinnedGroups,
         workspaceGroups,
+        projectTree,
         pinnedCollapsed,
         workspacesCollapsed,
         collapsedProjectKeys,
@@ -381,6 +425,7 @@ export function SidebarModelProvider({
       collapsedWorkspaceTreeKeys,
       groupMode,
       pinnedCollapsed,
+      projectTree,
       structuralProjection.pinnedGroups,
       workspaceGroups,
       workspacesCollapsed,
@@ -417,6 +462,7 @@ export function SidebarModelProvider({
       workspaceGroups,
       projectIconTargets: structuralProjection.projectIconTargets,
       pinnedGroups: structuralProjection.pinnedGroups,
+      projectTree,
       collapsedProjectKeys,
       toggleProjectCollapsed,
       workspaceParentKeys,
@@ -431,6 +477,7 @@ export function SidebarModelProvider({
       filteredUnownedWorkspaces,
       groupMode,
       list,
+      projectTree,
       resolvedProjectFilters,
       shortcutModel,
       structuralProjection,
@@ -509,6 +556,67 @@ function useRevealOpenWorkspace(input: {
     });
     if (hidingKeys.length > 0) store.expandWorkspaceTrees(hidingKeys);
   }, [entries, groupMode, parentKeys, pinnedWorkspaceKeys, selectionKey]);
+}
+
+/**
+ * The folder-tree half of `useRevealOpenWorkspace`: arriving at a workspace whose project sits in
+ * a collapsed project folder opens that folder and the ones above it, once per arrival.
+ */
+function useRevealOpenProjectFolder(input: {
+  entries: ReadonlyMap<string, SidebarWorkspaceEntry>;
+  projects: readonly SidebarProjectEntry[];
+  pinnedWorkspaceKeys: readonly string[];
+  groupMode: SidebarGroupMode;
+}): void {
+  const { entries, projects, pinnedWorkspaceKeys, groupMode } = input;
+  const selection = useLastWorkspaceSelection();
+  const selectionKey = selection ? `${selection.serverId}:${selection.workspaceId}` : null;
+  // On a cold start the folders and filings arrive after the selection, from storage and then
+  // from each host, so the reveal runs again as they land.
+  const projectFolders = useSidebarPinnedFoldersStore((state) => state.projectFolders);
+  const folderIdByProjectKey = useSidebarPinnedFoldersStore((state) => state.folderIdByProjectKey);
+  const liveServerIds = useSidebarPinnedFoldersStore((state) => state.liveProjectFolderServerIds);
+  const revealedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (groupMode !== "project" || !selectionKey || revealedKeyRef.current === selectionKey) {
+      return;
+    }
+    const entry = entries.get(selectionKey);
+    if (!entry) return;
+    // A pinned workspace shows in Pinned, whatever folder its project is in.
+    if (pinnedWorkspaceKeys.includes(selectionKey)) {
+      revealedKeyRef.current = selectionKey;
+      return;
+    }
+    const project = projects.find((candidate) => candidate.viewKey === entry.projectViewKey);
+    if (!project) return;
+    const store = useSidebarPinnedFoldersStore.getState();
+    const hiding = collapsedProjectFolderIds(
+      project,
+      { folders: projectFolders, folderIdByProjectKey, liveServerIds },
+      store.collapsedFolderIds,
+    );
+    if (hiding === null) {
+      // In no folder by what is known so far. Once a host of the project that keeps project
+      // folders has answered, its filing decides, so the project is in the root for good.
+      const live = new Set(liveServerIds);
+      if (project.hosts.some(({ serverId }) => live.has(serverId))) {
+        revealedKeyRef.current = selectionKey;
+      }
+      return;
+    }
+    revealedKeyRef.current = selectionKey;
+    if (hiding.length > 0) store.expandFolders(hiding);
+  }, [
+    entries,
+    folderIdByProjectKey,
+    groupMode,
+    liveServerIds,
+    pinnedWorkspaceKeys,
+    projectFolders,
+    projects,
+    selectionKey,
+  ]);
 }
 
 export function useSidebarModel(): SidebarModel {

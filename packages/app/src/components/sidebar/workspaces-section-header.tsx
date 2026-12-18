@@ -4,11 +4,13 @@ import {
   SIDEBAR_DISPLAY_MENU_TRIGGER_SIZE,
   SidebarDisplayPreferencesMenu,
 } from "@/components/sidebar/display-preferences/menu";
+import { NewProjectFolderButton } from "@/components/sidebar/project-folders/project-folder-tree";
 import { sectionActionSlot } from "@/components/sidebar/sidebar-metrics";
 import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
+import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 
 /**
  * The Workspaces section header. It carries the display menu, which is the way back out of a
@@ -20,6 +22,8 @@ export function WorkspacesSectionHeader({ ruled, peek }: { ruled: boolean; peek:
   const isCompact = useIsCompactFormFactor();
   const collapsed = useSidebarCollapsedSectionsStore((state) => state.collapsedWorkspaces);
   const toggle = useSidebarCollapsedSectionsStore((state) => state.toggleWorkspacesCollapsed);
+  // Folders group projects, so "New folder" belongs to the project grouping only.
+  const groupsByProject = useSidebarViewStore((state) => state.groupMode === "project");
   return (
     <SidebarSectionHeader
       title="Workspaces"
@@ -29,7 +33,7 @@ export function WorkspacesSectionHeader({ ruled, peek }: { ruled: boolean; peek:
       showRule={false}
       peek={peek}
       testID="sidebar-workspaces-section-header"
-      actions={isCompact ? undefined : displayMenuAction}
+      actions={headerActions(groupsByProject, isCompact)}
     />
   );
 }
@@ -49,8 +53,20 @@ function DisplayMenuAction() {
   );
 }
 
-// One element for every render, so the header's `actions` prop keeps its identity.
+// One element per combination, so the header's `actions` prop keeps its identity across renders.
 const displayMenuAction = <DisplayMenuAction />;
+const newFolderAction = <NewProjectFolderButton />;
+const newFolderAndDisplayMenuActions = (
+  <>
+    {newFolderAction}
+    {displayMenuAction}
+  </>
+);
+
+function headerActions(groupsByProject: boolean, isCompact: boolean) {
+  if (groupsByProject) return isCompact ? newFolderAction : newFolderAndDisplayMenuActions;
+  return isCompact ? undefined : displayMenuAction;
+}
 
 const styles = StyleSheet.create((theme) => ({
   railSlot: sectionActionSlot(SIDEBAR_DISPLAY_MENU_TRIGGER_SIZE),

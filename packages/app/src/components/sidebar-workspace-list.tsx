@@ -105,12 +105,20 @@ import {
   useSidebarGroupReveal,
 } from "@/components/sidebar/sidebar-list-scroll";
 import { getForgePresentation, normalizeForge } from "@/git/forge";
-import { hasVisibleOrderChanged, mergeWithRemainder } from "@/utils/sidebar-reorder";
+import { hasVisibleOrderChanged, mergeInPlace, mergeWithRemainder } from "@/utils/sidebar-reorder";
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import type { SidebarEntriesStore } from "@/components/sidebar/sidebar-model";
 import { SidebarStatusWorkspaceList } from "@/components/sidebar/sidebar-status-list";
 import { useSidebarListModel } from "@/components/sidebar/sidebar-model";
 import { PinnedSection } from "@/components/sidebar/pinned-tree/pinned-section";
+import {
+  ProjectFolderMenuSubTrigger,
+  useProjectFolderMenu,
+  type ProjectFolderMenuTarget,
+} from "@/components/sidebar/project-folders/project-folder-menu";
+import { ProjectFolderTree } from "@/components/sidebar/project-folders/project-folder-tree";
+import type { ProjectFolderTreeNode } from "@/components/sidebar/project-folders/model";
+import { SidebarTreeIndent } from "@/components/sidebar/sidebar-tree-indent";
 import { SidebarWorkspaceBranch } from "@/components/sidebar/workspace-branch";
 import {
   buildWorkspaceForest,
@@ -484,12 +492,15 @@ const openInNewWindowLeadingIcon = (
 
 function ProjectMenuItems({
   projectViewKey,
+  canMoveToFolder,
   settingsTarget,
   projectPath,
   onRemoveProject,
   removeProjectStatus,
 }: {
   projectViewKey: string;
+  /** The row's menu carries `useProjectFolderMenu`'s pages. */
+  canMoveToFolder: boolean;
   settingsTarget: { serverId: string; projectId: string } | null;
   projectPath: string;
   onRemoveProject: () => void;
@@ -540,6 +551,7 @@ function ProjectMenuItems({
         path={projectPath}
         testID={`sidebar-project-menu-open-folder-${projectViewKey}`}
       />
+      {canMoveToFolder ? <ProjectFolderMenuSubTrigger viewKey={projectViewKey} /> : null}
       <ContextMenuItem
         testID={`sidebar-project-menu-remove-${projectViewKey}`}
         leading={trash2LeadingIcon}
@@ -740,6 +752,12 @@ function ProjectHeaderRow({
   const projectPath = resolveSidebarProjectLocalPath(project, localDaemonServerId);
   const settingsTarget = project.hosts[0] ?? null;
   const isTouchSizing = controlSizingForLayout(useIsCompactFormFactor()) === "touch";
+  const canFileInFolder = onRemoveProject !== undefined;
+  const folderTarget = useMemo<ProjectFolderMenuTarget | null>(
+    () => (canFileInFolder ? { viewKey: project.viewKey, hosts: project.hosts } : null),
+    [canFileInFolder, project.hosts, project.viewKey],
+  );
+  const folderMenu = useProjectFolderMenu(folderTarget);
   const handleBeginWorkspaceSetup = useCallback(() => {
     if (!worktreeTarget) {
       return;
@@ -899,9 +917,11 @@ function ProjectHeaderRow({
         align="start"
         width={220}
         testID={`sidebar-project-context-menu-${project.viewKey}`}
+        pages={folderMenu?.pages}
       >
         <ProjectMenuItems
           projectViewKey={project.viewKey}
+          canMoveToFolder={folderMenu !== null}
           settingsTarget={settingsTarget}
           projectPath={projectPath}
           onRemoveProject={onRemoveProject}
@@ -2073,7 +2093,7 @@ export function SidebarWorkspaceList({
   const pathname = usePathname();
   const hosts = useHosts();
   const rowItems = useSidebarRowItems();
-  const { workspaceParentKeys } = useSidebarListModel();
+  const { workspaceParentKeys, projectTree } = useSidebarListModel();
   const { toasts: toastsEnd } = useSidebarListBottomInsets();
   const toastAreaStyle = useMemo(() => [styles.toastArea, { bottom: toastsEnd }], [toastsEnd]);
   // Host badge visibility is a lattice, not three competing switches: this gate is the global
@@ -2171,6 +2191,7 @@ export function SidebarWorkspaceList({
         onPinnedWorkspaceReorder={handlePinnedWorkspaceReorder}
         workspaceParentKeys={workspaceParentKeys}
         leading={leading}
+        projectTree={projectTree}
       />
     );
 
@@ -2304,6 +2325,7 @@ function ProjectModeList({
   onPinnedWorkspaceReorder,
   workspaceParentKeys,
   leading,
+  projectTree,
 }: Omit<
   SidebarWorkspaceListProps,
   | "workspaceGroups"
@@ -2315,6 +2337,8 @@ function ProjectModeList({
   | "onRefresh"
   | "unownedWorkspaces"
 > & {
+  /** The unpinned projects as a folder tree, from the sidebar model. */
+  projectTree: ProjectFolderTreeNode<SidebarProjectEntry>[];
   /** Swaps the list body for the label filter's empty state. Never the header above it. */
   sidebarFilterEmpty: boolean;
   projectIconByProjectViewKey: ReadonlyMap<string, string | null>;
@@ -2512,8 +2536,10 @@ function ProjectModeList({
         return;
       }
 
+      // Each folder level reorders on its own, so its projects keep the slots they held in the
+      // shared order and the other levels do not move.
       setProjectOrder(
-        mergeWithRemainder({
+        mergeInPlace({
           currentOrder: currentProjectOrder,
           reorderedVisibleKeys: reorderedProjectKeys,
         }),
@@ -2695,6 +2721,37 @@ function ProjectModeList({
     ],
   );
 
+  const selectionKey = activeWorkspaceSelectionKey(activeWorkspaceSelection);
+  const renderProjectLevel = useCallback(
+    ({
+      projects: levelProjects,
+      levelKey,
+      depth,
+    }: {
+      projects: SidebarProjectEntry[];
+      levelKey: string;
+      depth: number;
+    }) => (
+      <SidebarTreeIndent key={`projects-${levelKey}`} depth={depth}>
+        <DraggableList
+          testID={levelKey === "root" ? "sidebar-project-list" : `sidebar-project-list-${levelKey}`}
+          data={levelProjects}
+          keyExtractor={projectViewKeyExtractor}
+          renderItem={renderProject}
+          onDragEnd={handleProjectDragEnd}
+          extraData={selectionKey}
+          scrollEnabled={false}
+          useDragHandle
+          nestable={platformIsNative}
+          simultaneousGestureRef={parentGestureRef}
+          gestureHostPresented={dragGestureHostActive}
+          containerStyle={styles.projectListContainer}
+        />
+      </SidebarTreeIndent>
+    ),
+    [dragGestureHostActive, handleProjectDragEnd, parentGestureRef, renderProject, selectionKey],
+  );
+
   // The header carries the display menu, which is the only way back out of a filter, and it
   // grounds the zero-project action rows right where projects will appear. It is absent only when
   // projects exist and every group has been hoisted into Pinned with no active filters. Every
@@ -2733,20 +2790,7 @@ function ProjectModeList({
           onToggleWorkspacePin={onToggleWorkspacePin}
         />
       ) : null}
-      <DraggableList
-        testID="sidebar-project-list"
-        data={unpinnedProjects}
-        keyExtractor={projectViewKeyExtractor}
-        renderItem={renderProject}
-        onDragEnd={handleProjectDragEnd}
-        extraData={activeWorkspaceSelectionKey(activeWorkspaceSelection)}
-        scrollEnabled={false}
-        useDragHandle
-        nestable={platformIsNative}
-        simultaneousGestureRef={parentGestureRef}
-        gestureHostPresented={dragGestureHostActive}
-        containerStyle={styles.projectListContainer}
-      />
+      <ProjectFolderTree nodes={projectTree} renderProjects={renderProjectLevel} />
     </>
   );
 
