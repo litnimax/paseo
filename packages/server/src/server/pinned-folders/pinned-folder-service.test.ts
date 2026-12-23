@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import type { PinnedFoldersDocument } from "@getpaseo/protocol/pinned-folders";
 import { PinnedFolderChangeError } from "@getpaseo/protocol/pinned-folders";
+import { createTempDir } from "../../test-utils/temp-dir.js";
 import { PinnedFolderService } from "./pinned-folder-service.js";
 
 describe("pinned folders on the host", () => {
@@ -11,12 +11,8 @@ describe("pinned folders on the host", () => {
   let filePath: string;
 
   beforeEach(async () => {
-    paseoHome = await mkdtemp(join(tmpdir(), "paseo-pinned-folders-"));
+    paseoHome = await createTempDir("paseo-pinned-folders-");
     filePath = join(paseoHome, "projects", "pinned-folders.json");
-  });
-
-  afterEach(async () => {
-    await rm(paseoHome, { recursive: true, force: true });
   });
 
   async function freshService(): Promise<PinnedFolderService> {

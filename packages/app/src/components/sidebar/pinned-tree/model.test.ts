@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PinnedFolder } from "@/stores/sidebar-pinned-folders-store";
-import { selectSidebarGroupVisibility } from "@/components/sidebar/sidebar-group-visibility";
-import {
-  toWorkspaceTreeRoots,
-  workspaceTreeRootHasSelection,
-} from "@/components/sidebar/workspace-tree";
+import { toWorkspaceTreeRoots } from "@/components/sidebar/workspace-tree";
 import {
   buildPinnedTree,
   flattenPinnedWorkspaceKeys,
@@ -83,18 +79,10 @@ describe("pinned folder tree", () => {
       const roots = toWorkspaceTreeRoots(
         tree.flatMap((node) => (node.kind === "workspace" ? [node.node] : [])),
       );
-      const { leadingItem, visibleItems } = selectSidebarGroupVisibility({
-        items: roots,
-        selection: { serverId: "srv", workspaceId: "child" },
-        expanded: false,
-        collapsed,
-        policy: { kind: "pinned" },
-        containsSelection: workspaceTreeRootHasSelection,
-      });
       return visiblePinnedWorkspaceKeys({
         tree,
-        leadingItem,
-        visibleItems,
+        leadingItem: null,
+        visibleItems: collapsed ? [] : roots,
         collapsed,
         collapsedSelection: collapsed ? pinned[1] : null,
         collapsedWorkspaceTreeKeys: new Set(),

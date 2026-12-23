@@ -1,4 +1,4 @@
-import { isSyntaxThemeId, type SyntaxThemeId } from "@getpaseo/highlight";
+import { isSyntaxThemeId, type SyntaxThemeId } from "@getpaseo/highlight/themes";
 import {
   MAX_USER_PROMPTS,
   MAX_USER_PROMPT_NAME_LENGTH,

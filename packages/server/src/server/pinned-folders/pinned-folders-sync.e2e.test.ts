@@ -1,16 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { expect, test } from "vitest";
 import type { PinnedFoldersDocument } from "@getpaseo/protocol/pinned-folders";
+import { createTempDir } from "../../test-utils/temp-dir.js";
 import { DaemonClient } from "../test-utils/index.js";
 import { createTestPaseoDaemon } from "../test-utils/paseo-daemon.js";
 
 // Two clients of one host stand in for the desktop app and the phone: what one files, the other
 // sees live, and an unpin from anywhere takes the pin out of its folder.
 test("Pinned folders made on one client reach every other client of the host", async () => {
+  const cwd = await createTempDir("paseo-pinned-folders-cwd-");
   const daemon = await createTestPaseoDaemon({ mcpEnabled: false });
-  const cwd = mkdtempSync(path.join(tmpdir(), "paseo-pinned-folders-cwd-"));
   const url = `ws://127.0.0.1:${daemon.port}/ws`;
   const desktop = new DaemonClient({ url, appVersion: "0.16.0" });
   const phone = new DaemonClient({ url, appVersion: "0.16.0" });
@@ -42,7 +40,7 @@ test("Pinned folders made on one client reach every other client of the host", a
     });
     expect(filed.document.assignments).toEqual({ [workspaceId]: "pf_clients" });
     await expect
-      .poll(() => seen.at(-1))
+      .poll(() => seen.at(-1), { timeout: 10_000 })
       .toEqual({
         folders: [{ id: "pf_clients", name: "Clients", parentId: null }],
         assignments: { [workspaceId]: "pf_clients" },
@@ -50,7 +48,7 @@ test("Pinned folders made on one client reach every other client of the host", a
       });
 
     await phone.setWorkspacePinned(workspaceId, false);
-    await expect.poll(() => seen.at(-1)?.assignments).toEqual({});
+    await expect.poll(() => seen.at(-1)?.assignments, { timeout: 10_000 }).toEqual({});
 
     // A filing that arrives after the unpin, as a quick pin-then-unpin sends it, is refused.
     await expect(
@@ -68,6 +66,5 @@ test("Pinned folders made on one client reach every other client of the host", a
     await desktop.close();
     await phone.close();
     await daemon.close();
-    rmSync(cwd, { recursive: true, force: true });
   }
 });

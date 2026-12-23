@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deriveAgentStateBucket } from "@getpaseo/protocol/agent-state-bucket";
 import { afterEach, describe, expect, test } from "vitest";
+import { createTestProjectConfigStore } from "../../../test-utils/project-config-store.js";
 import { createTestLogger } from "../../../test-utils/test-logger.js";
 import { openDaemonDatabase } from "../../database/index.js";
 import { AgentManager } from "../agent-manager.js";
@@ -364,6 +365,7 @@ describe("AgentSubscriptions integrated daemon regressions", () => {
           agentManager: manager,
           agentStorage: storage,
           logger,
+          projectConfigStore: createTestProjectConfigStore(),
           providerSnapshotManager: {
             async resolveCreateConfig() {
               return {};
