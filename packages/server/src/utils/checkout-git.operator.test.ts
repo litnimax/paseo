@@ -1,21 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { createTempDirSync } from "../test-utils/temp-dir.js";
 import { commitChanges } from "./checkout-git.js";
 
-const tempDirs: string[] = [];
-
-afterEach(() => {
-  for (const directory of tempDirs.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
 test("commit identity is process-scoped and leaves repository config unchanged", async () => {
-  const repo = mkdtempSync(path.join(tmpdir(), "paseo-operator-git-"));
-  tempDirs.push(repo);
+  const repo = createTempDirSync("paseo-operator-git-");
   execFileSync("git", ["init", "-b", "main"], { cwd: repo });
   execFileSync("git", ["config", "user.name", "Shared Server"], { cwd: repo });
   execFileSync("git", ["config", "user.email", "shared@example.com"], { cwd: repo });

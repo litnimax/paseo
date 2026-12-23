@@ -107,35 +107,13 @@ describe("sidebar native scroll gesture exclusivity", () => {
       "closeGestureRef",
     );
 
-    const workspaceList = parseTsx("../sidebar-workspace-list.tsx");
-    const workspaceDraggableLists = collectJsxOpeningElements(workspaceList, "DraggableList");
-    // Workspace list inside a project and project list; pinned folders own their drag list.
-    expect(workspaceDraggableLists).toHaveLength(2);
-    for (const list of workspaceDraggableLists) {
-      expect(getJsxAttributeExpression(workspaceList, list, "simultaneousGestureRef")).toBe(
-        "parentGestureRef",
-      );
-    }
-
-    const pinnedDnd = parseTsx("./pinned-tree/dnd.tsx");
-    const pinnedLists = collectJsxOpeningElements(pinnedDnd, "DraggableList");
-    expect(pinnedLists).toHaveLength(1);
-    expect(getJsxAttributeExpression(pinnedDnd, pinnedLists[0], "simultaneousGestureRef")).toBe(
-      "parentGestureRef",
-    );
-
-    const projectPins = collectJsxOpeningElements(workspaceList, "PinnedSection");
-    expect(projectPins).toHaveLength(1);
-    expect(getJsxAttributeExpression(workspaceList, projectPins[0], "parentGestureRef")).toBe(
-      "parentGestureRef",
-    );
-
-    const statusList = parseTsx("./sidebar-status-list.tsx");
-    const statusPins = collectJsxOpeningElements(statusList, "PinnedSection");
-    expect(statusPins).toHaveLength(1);
-    expect(getJsxAttributeExpression(statusList, statusPins[0], "parentGestureRef")).toBe(
-      "parentGestureRef",
-    );
+    const dragSequence = parseTsx("./workspaces/internal/sidebar-drag-sequence.tsx");
+    const draggableLists = collectJsxOpeningElements(dragSequence, "DraggableList");
+    // Single drag adapter used for pins, manual workspace children, and whole projects.
+    expect(draggableLists).toHaveLength(1);
+    expect(
+      getJsxAttributeExpression(dragSequence, draggableLists[0], "simultaneousGestureRef"),
+    ).toBe("parentGestureRef");
 
     const nativeDraggableList = parseTsx("../draggable-list.native.tsx");
     const listComponents = collectJsxOpeningElements(nativeDraggableList, "ListComponent");

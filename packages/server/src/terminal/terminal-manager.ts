@@ -1,4 +1,5 @@
-import { getWorktreeProjectEnv } from "../utils/paseo-config-file.js";
+import { FileObserver } from "../server/file-explorer/observer.js";
+import { getWorktreeProjectEnv, ProjectConfigStore } from "../utils/paseo-config-file.js";
 import {
   replayTerminal,
   type TerminalReplaySink,
@@ -100,7 +101,7 @@ export interface TerminalManager {
     options: TerminalReplayOptions | undefined,
     sink: TerminalReplaySink,
   ): Promise<TerminalReplayMetadata | null>;
-  setTerminalTitle(id: string, title: string): boolean;
+  setTerminalTitle(id: string, title: string): Promise<boolean>;
   setTerminalActivity(id: string, state: TerminalActivityState): Promise<boolean>;
   clearTerminalAttention(id: string): Promise<boolean>;
   killTerminal(id: string): void;
@@ -142,6 +143,8 @@ function createActivityToken(): string {
 export function createTerminalManager(
   managerOptions: TerminalManagerOptions = {},
 ): LocalTerminalManager {
+  // This manager runs in the PTY worker, outside the daemon's config store.
+  const projectConfigStore = new ProjectConfigStore({ fileObserver: new FileObserver() });
   const terminalsByCwd = new Map<string, TerminalSession[]>();
   const terminalsById = new Map<string, LocalTerminalSession>();
   const terminalExitUnsubscribeById = new Map<string, () => void>();
@@ -368,7 +371,7 @@ export function createTerminalManager(
       const terminals = terminalsByCwd.get(options.cwd) ?? [];
       const defaultName = `Terminal ${terminals.length + 1}`;
       const inheritedEnv = resolveDefaultEnvForCwd(options.cwd);
-      const projectEnv = await getWorktreeProjectEnv(options.cwd);
+      const projectEnv = await getWorktreeProjectEnv({ cwd: options.cwd, projectConfigStore });
       const mergedEnv = { ...projectEnv, ...inheritedEnv, ...options.env };
       const terminalId = options.id ?? randomUUID();
       const activityToken = options.activityToken ?? createActivityToken();
@@ -447,7 +450,7 @@ export function createTerminalManager(
       return session ? replayTerminal(session, options, sink) : null;
     },
 
-    setTerminalTitle(id: string, title: string): boolean {
+    async setTerminalTitle(id: string, title: string): Promise<boolean> {
       const session = terminalsById.get(id);
       if (!session) {
         return false;

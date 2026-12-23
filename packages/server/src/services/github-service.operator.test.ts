@@ -1,21 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
+import { createTempDirSync } from "../test-utils/temp-dir.js";
 import { createGitHubService, type GitHubCommandRunnerOptions } from "./github-service.js";
 
-const tempDirs: string[] = [];
-
-afterEach(() => {
-  for (const directory of tempDirs.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
 test("pull request creation uses the selected operator gh auth directory", async () => {
-  const repo = mkdtempSync(path.join(tmpdir(), "paseo-operator-gh-"));
-  tempDirs.push(repo);
+  const repo = createTempDirSync("paseo-operator-gh-");
   execFileSync("git", ["init", "-b", "main"], { cwd: repo });
   execFileSync("git", ["remote", "add", "origin", "https://github.com/acme/project.git"], {
     cwd: repo,
@@ -26,7 +15,12 @@ test("pull request creation uses the selected operator gh auth directory", async
     resolveRepoHost: async () => null,
     runner: async (args, options) => {
       calls.push({ args, options });
-      return { stdout: '{"url":"https://github.com/acme/project/pull/7","number":7}', stderr: "" };
+      return {
+        stdout: args.includes("POST")
+          ? '{"html_url":"https://github.com/acme/project/pull/7","number":7}'
+          : '{"owner":{"login":"acme"},"name":"project"}',
+        stderr: "",
+      };
     },
   });
 
@@ -39,9 +33,9 @@ test("pull request creation uses the selected operator gh auth directory", async
     envOverlay: { GH_CONFIG_DIR: "/paseo-home/operator-credentials/max/gh" },
   });
 
-  expect(calls).toHaveLength(1);
-  expect(calls[0]?.options.envOverlay).toMatchObject({
+  const creation = calls.find(({ args }) => args.includes("POST"));
+  expect(creation?.options.envOverlay).toMatchObject({
     GH_CONFIG_DIR: "/paseo-home/operator-credentials/max/gh",
   });
-  expect(calls[0]?.args).toContain("body=Requested by Max.");
+  expect(creation?.args).toContain("body=Requested by Max.");
 });

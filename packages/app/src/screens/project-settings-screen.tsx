@@ -27,6 +27,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Switch } from "@/components/ui/switch";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { ProjectEditSheet } from "@/components/project-edit-sheet";
+import { ProjectFolderSettingsSection } from "@/components/sidebar/project-folders/project-folder-settings-section";
 import { Field, FormTextInput } from "@/components/ui/form-field";
 import { SettingsTextAreaCard } from "@/components/settings-textarea";
 import { SettingsGroup } from "@/components/settings/headings/settings-group";
@@ -326,6 +327,14 @@ function ProjectSettingsBody({
     void readQuery.refetch();
   }, [readQuery]);
   const parent = useProjectsParent(onBackToProjects);
+  // Filed on every host the project lives on, as the sidebar's "Move to folder" does.
+  const folderTarget = useMemo(
+    () => ({
+      viewKey: project.viewKey,
+      hosts: project.hosts.map(({ serverId, projectId }) => ({ serverId, projectId })),
+    }),
+    [project.hosts, project.viewKey],
+  );
   const titleIcon = useMemo(
     () => (
       <ProjectTitleIcon
@@ -387,6 +396,8 @@ function ProjectSettingsBody({
         isHostGone,
         onBackToProjects,
       })}
+
+      <ProjectFolderSettingsSection target={folderTarget} />
 
       {!readQuery.isLoading && !isHostGone ? (
         <ProjectDangerZone removing={isRemoving} onRemove={onRemoveProject} />

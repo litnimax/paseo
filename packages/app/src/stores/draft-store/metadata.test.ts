@@ -41,7 +41,7 @@ describe("a draft's plugin metadata", () => {
   });
 });
 
-describe("cross-window draft storage sync", () => {
+describe("draft text synchronization", () => {
   beforeEach(() => {
     useDraftStore.setState({
       drafts: {},
@@ -49,6 +49,16 @@ describe("cross-window draft storage sync", () => {
       metadataByDraftKey: {},
       textReplacementRequestByDraftKey: {},
     });
+  });
+
+  it("inserts prompt text after the latest staged typing", async () => {
+    const store = useDraftStore.getState();
+    store.editDraftText({ draftKey, text: "hel" });
+    store.stageDraftText({ draftKey, text: "hello" });
+
+    await store.updateDraftText({ draftKey, update: (text) => `${text}\nReview the changes` });
+
+    expect(store.getDraftInput(draftKey)?.text).toBe("hello\nReview the changes");
   });
 
   it("skips setState on no-op storage updates and notifies mounted editors when peer text changes", () => {

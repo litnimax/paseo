@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
+import { createTempDir } from "../../test-utils/temp-dir.js";
 import {
   OPERATOR_VIEW_MAX_BYTES,
   OperatorViewConflictError,
@@ -13,12 +13,8 @@ let paseoHome: string;
 let directory: string;
 
 beforeEach(async () => {
-  paseoHome = await mkdtemp(join(tmpdir(), "paseo-operator-views-"));
+  paseoHome = await createTempDir("paseo-operator-views-");
   directory = join(paseoHome, "operator-views");
-});
-
-afterEach(async () => {
-  await rm(paseoHome, { recursive: true, force: true });
 });
 
 function clock(...instants: string[]): () => Date {

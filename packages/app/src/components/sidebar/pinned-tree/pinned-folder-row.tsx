@@ -60,7 +60,7 @@ export interface PinnedFolderActions {
 }
 
 /**
- * A folder in the Pinned section. It takes the workspace row's geometry so the tree reads as one
+ * A folder in the Pinned section, or a project folder under Workspaces. It takes the workspace row's geometry so the tree reads as one
  * list; the folder glyph sits in the status slot and pressing anywhere on the row opens or closes
  * it, the way a file manager's tree does.
  */
@@ -73,6 +73,7 @@ export function PinnedFolderRow({
   dragHandleProps,
   isDragging,
   isDropTarget,
+  testIDPrefix = "sidebar-pinned-folder",
 }: {
   folder: PinnedFolder;
   collapsed: boolean;
@@ -82,6 +83,8 @@ export function PinnedFolderRow({
   dragHandleProps?: DraggableListDragHandleProps;
   isDragging: boolean;
   isDropTarget: boolean;
+  /** Project folders under Workspaces reuse this row under their own test ids. */
+  testIDPrefix?: string;
 }) {
   const { t } = useTranslation();
   const isCompact = useIsCompactFormFactor();
@@ -126,7 +129,7 @@ export function PinnedFolderRow({
           accessibilityState={accessibilityState}
           onPress={handlePress}
           style={rowStyle}
-          testID={`sidebar-pinned-folder-${folder.id}`}
+          testID={`${testIDPrefix}-${folder.id}`}
         >
           <View style={styles.iconSlot}>
             <DensityIcon
@@ -142,9 +145,14 @@ export function PinnedFolderRow({
         <ContextMenuContent
           align="start"
           width={220}
-          testID={`sidebar-pinned-folder-context-menu-${folder.id}`}
+          testID={`${testIDPrefix}-context-menu-${folder.id}`}
         >
-          <PinnedFolderMenuItems surface="context" folder={folder} actions={actions} />
+          <PinnedFolderMenuItems
+            surface="context"
+            folder={folder}
+            actions={actions}
+            testIDPrefix={testIDPrefix}
+          />
         </ContextMenuContent>
       </ContextMenu>
       {/* One trailing slot, reserved in the row's padding: the pin count at rest, the menu on
@@ -157,12 +165,17 @@ export function PinnedFolderRow({
               style={styles.kebab}
               accessibilityRole={isWeb ? undefined : "button"}
               accessibilityLabel={t("sidebar.pinned.folderMenu")}
-              testID={`sidebar-pinned-folder-kebab-${folder.id}`}
+              testID={`${testIDPrefix}-kebab-${folder.id}`}
             >
               {renderKebabIcon}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" width={220} sheetTitle={folder.name}>
-              <PinnedFolderMenuItems surface="dropdown" folder={folder} actions={actions} />
+              <PinnedFolderMenuItems
+                surface="dropdown"
+                folder={folder}
+                actions={actions}
+                testIDPrefix={testIDPrefix}
+              />
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -195,10 +208,12 @@ function PinnedFolderMenuItems({
   surface,
   folder,
   actions,
+  testIDPrefix,
 }: {
   surface: MenuSurface;
   folder: PinnedFolder;
   actions: PinnedFolderActions;
+  testIDPrefix: string;
 }) {
   const { t } = useTranslation();
   const { onCreateSubfolder, onRename, onDelete } = actions;
@@ -214,7 +229,7 @@ function PinnedFolderMenuItems({
         surface={surface}
         leading={newSubfolderLeading}
         onSelect={handleCreateSubfolder}
-        testID={`sidebar-pinned-folder-menu-new-subfolder-${folder.id}`}
+        testID={`${testIDPrefix}-menu-new-subfolder-${folder.id}`}
       >
         {t("sidebar.pinned.newSubfolder")}
       </FolderMenuItem>
@@ -222,7 +237,7 @@ function PinnedFolderMenuItems({
         surface={surface}
         leading={renameLeading}
         onSelect={handleRename}
-        testID={`sidebar-pinned-folder-menu-rename-${folder.id}`}
+        testID={`${testIDPrefix}-menu-rename-${folder.id}`}
       >
         {t("sidebar.pinned.renameFolder")}
       </FolderMenuItem>
@@ -230,7 +245,7 @@ function PinnedFolderMenuItems({
         surface={surface}
         leading={deleteLeading}
         onSelect={handleDelete}
-        testID={`sidebar-pinned-folder-menu-delete-${folder.id}`}
+        testID={`${testIDPrefix}-menu-delete-${folder.id}`}
       >
         {t("sidebar.pinned.deleteFolder")}
       </FolderMenuItem>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hasVisibleOrderChanged, mergeWithRemainder } from "./sidebar-reorder";
+import { hasVisibleOrderChanged, mergeInPlace, mergeWithRemainder } from "./sidebar-reorder";
 
 describe("hasVisibleOrderChanged", () => {
   it("returns false when visible order is unchanged", () => {
@@ -48,5 +48,22 @@ describe("mergeWithRemainder", () => {
         reorderedVisibleKeys: [],
       }),
     ).toEqual(["stale", "hidden"]);
+  });
+});
+
+describe("mergeInPlace", () => {
+  it("reorders a subset within the slots it held, leaving the rest in place", () => {
+    expect(
+      mergeInPlace({
+        currentOrder: ["a", "x", "b", "y", "c"],
+        reorderedVisibleKeys: ["c", "a", "b"],
+      }),
+    ).toEqual(["c", "x", "a", "y", "b"]);
+  });
+
+  it("falls back to putting the subset first when a key is new", () => {
+    expect(
+      mergeInPlace({ currentOrder: ["a", "x", "b"], reorderedVisibleKeys: ["b", "new", "a"] }),
+    ).toEqual(["b", "new", "a", "x"]);
   });
 });

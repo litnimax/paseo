@@ -169,7 +169,7 @@ describe("desktop-settings", () => {
     expect(persisted.updates.mode).toBe("off");
   });
 
-  // COMPAT(updatesCheckAutomatically): remove with the schema shim after 2027-05-30.
+  // COMPAT(updatesCheckAutomatically): remove with the mode fallback after 2027-05-30.
   it("reads the fork's stored updates.checkAutomatically switch as an update mode", async () => {
     const offPath = await createTempUserDataDir();
     directories.add(offPath);
@@ -188,7 +188,7 @@ describe("desktop-settings", () => {
       }),
     );
     const off = await createDesktopSettingsStore({ userDataPath: offPath }).get();
-    expect(off.updates.mode).toBe("off");
+    expect(off.updates).toEqual({ mode: "off", checkAutomatically: false });
 
     const onPath = await createTempUserDataDir();
     directories.add(onPath);
@@ -207,7 +207,7 @@ describe("desktop-settings", () => {
       }),
     );
     const on = await createDesktopSettingsStore({ userDataPath: onPath }).get();
-    expect(on.updates.mode).toBe("automatic");
+    expect(on.updates).toEqual({ mode: "automatic", checkAutomatically: true });
   });
 
   it("serializes overlapping patches so neither update mode nor release channel is lost", async () => {
@@ -469,6 +469,7 @@ describe("desktop-settings", () => {
         settings: {
           releaseChannel: "nightly",
           tray: { enabled: true },
+          updates: { mode: "notify", checkAutomatically: false, futureUpdateFlag: 7 },
           daemon: { manageBuiltInDaemon: true, keepRunningAfterQuit: false, futureFlag: 7 },
         },
         migrations: {
@@ -483,18 +484,24 @@ describe("desktop-settings", () => {
     const next = await store.patch({ notifications: { playSound: false } });
     const persisted = JSON.parse(await readFile(settingsFilePath(userDataPath), "utf8")) as {
       futureDocumentKey: string;
-      settings: { releaseChannel: string; tray: unknown; daemon: Record<string, unknown> };
+      settings: {
+        releaseChannel: string;
+        tray: unknown;
+        updates: Record<string, unknown>;
+        daemon: Record<string, unknown>;
+      };
       migrations: Record<string, boolean>;
     };
 
     expect(persisted.settings.tray).toEqual({ enabled: true });
+    expect(persisted.settings.updates.futureUpdateFlag).toBe(7);
     expect(persisted.settings.daemon.futureFlag).toBe(7);
     expect(persisted.migrations.futureMigrationApplied).toBe(true);
     expect(persisted.futureDocumentKey).toBe("kept");
     expect(persisted.settings.releaseChannel).toBe("nightly");
     expect(next).toEqual({
       releaseChannel: "nightly",
-      updates: { mode: "automatic", checkAutomatically: true },
+      updates: { mode: "notify", checkAutomatically: false },
       notifications: { playSound: false },
       daemon: { manageBuiltInDaemon: true, keepRunningAfterQuit: false },
     });

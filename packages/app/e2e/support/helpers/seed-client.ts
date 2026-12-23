@@ -29,6 +29,7 @@ interface SeedProjectDescriptor {
  * prefer those wrappers over reaching for this client directly.
  */
 export interface SeedDaemonClient {
+  fetchAgentTimeline: import("@getpaseo/client/internal/daemon-client").DaemonClient["fetchAgentTimeline"];
   patchDaemonConfig(
     config: import("@getpaseo/protocol/messages").MutableDaemonConfigPatch,
   ): Promise<{ config: import("@getpaseo/protocol/messages").MutableDaemonConfig }>;
@@ -92,9 +93,14 @@ export interface SeedDaemonClient {
     teamMembers?: { id: string; name: string; color: "sky" | "teal" }[];
   }): Promise<unknown>;
   listPinnedFolders(): Promise<{
-    document: { folders: { id: string; name: string; parentId: string | null }[] };
+    document: {
+      folders: { id: string; name: string; parentId: string | null }[];
+      projectFolders?: { id: string; name: string; parentId: string | null }[];
+    };
   }>;
-  changePinnedFolder(input: { change: { kind: "delete"; folderId: string } }): Promise<unknown>;
+  changePinnedFolder(input: {
+    change: { kind: "delete" | "project_folder_delete"; folderId: string };
+  }): Promise<unknown>;
   archiveWorkspace(
     workspaceId: string,
   ): Promise<{ archivedAt: string | null; error: string | null }>;
@@ -194,7 +200,11 @@ export interface SeedDaemonClient {
   sendAgentMessage(
     agentId: string,
     text: string,
-    options?: { sourceAgentId?: string; activeTurnBehavior?: "interrupt" | "steer" | "queue" },
+    options?: {
+      images?: Array<{ data: string; mimeType: string }>;
+      sourceAgentId?: string;
+      activeTurnBehavior?: "interrupt" | "steer" | "queue";
+    },
   ): Promise<void>;
   listAgentBackgroundWork(
     agentId: string,

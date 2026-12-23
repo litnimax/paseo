@@ -620,6 +620,88 @@ test("pins file into Pinned folders by drag and come back out on the Pinned head
   }
 });
 
+/** Project folders outlive the test on the shared host, the same as Pinned folders. */
+async function removeProjectFolders(client: SeedClient, name: string): Promise<void> {
+  const { document } = await client.listPinnedFolders();
+  for (const folder of (document.projectFolders ?? []).filter((item) => item.name === name)) {
+    await client.changePinnedFolder({
+      change: { kind: "project_folder_delete", folderId: folder.id },
+    });
+  }
+}
+
+test("projects file into Workspaces folders from their menu and come back out", async ({
+  page,
+}) => {
+  const seed = await seedWorkspace({ repoPrefix: "sidebar-project-folders-" });
+  const folderName = uniqueFolderName("Clients");
+  const viewKey = projectEquivalenceViewKey(seed.projectKey);
+  try {
+    await gotoAppShell(page);
+    await waitForSidebarHydration(page);
+
+    const projectRow = page.getByTestId(`sidebar-project-row-${viewKey}`);
+    await expect(projectRow).toBeVisible({ timeout: 30_000 });
+
+    await page.getByTestId("sidebar-project-new-folder").click();
+    await page.getByTestId("sidebar-project-folder-name-modal-input").fill(folderName);
+    await page.getByTestId("sidebar-project-folder-name-modal-submit").click();
+    await expect(page.getByTestId("sidebar-project-folder-name-modal-input")).toBeHidden();
+    const folder = page
+      .locator('[data-testid^="sidebar-project-folder-pf_"]')
+      .filter({ hasText: folderName });
+    await expect(folder).toBeVisible();
+
+    await projectRow.click({ button: "right" });
+    await page.getByTestId(`sidebar-project-menu-move-to-folder-${viewKey}`).click();
+    await page
+      .locator('[data-testid^="sidebar-project-menu-move-to-folder-pf_"]')
+      .filter({ hasText: folderName })
+      .click();
+
+    // Collapsing the folder hides the project filed in it.
+    await expect(projectRow).toBeVisible();
+    await folder.click();
+    await expect(projectRow).toHaveCount(0);
+    await page.mouse.move(700, 600);
+    await expect(folder.locator("..").getByText("1", { exact: true })).toBeVisible();
+
+    // The tree and the filing come from the host: a client with nothing stored sees the project
+    // in its folder.
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
+    await waitForSidebarHydration(page);
+    await expect(projectRow).toBeVisible({ timeout: 30_000 });
+    await folder.click();
+    await expect(projectRow).toHaveCount(0);
+    await folder.click();
+
+    await projectRow.click({ button: "right" });
+    await page.getByTestId(`sidebar-project-menu-move-to-folder-${viewKey}`).click();
+    await page.getByTestId(`sidebar-project-menu-move-to-root-${viewKey}`).click();
+    await folder.click();
+    await expect(projectRow).toBeVisible();
+
+    // A touch screen has no context menu on the project row: Project Settings files it instead.
+    await projectRow.click({ button: "right" });
+    await page.getByTestId(`sidebar-project-menu-open-settings-${viewKey}`).click();
+    const folderTrigger = page.getByTestId("project-settings-folder-trigger");
+    await expect(folderTrigger).toBeVisible({ timeout: 30_000 });
+    await folderTrigger.click();
+    await page
+      .locator('[data-testid^="sidebar-project-menu-move-to-folder-pf_"]')
+      .filter({ hasText: folderName })
+      .click();
+    await expect(folderTrigger).toHaveText(folderName);
+    await folderTrigger.click();
+    await page.locator('[data-testid^="sidebar-project-menu-move-to-root-"]').click();
+    await expect(folderTrigger).not.toHaveText(folderName);
+  } finally {
+    await removeProjectFolders(seed.client, folderName);
+    await seed.cleanup();
+  }
+});
+
 test("a handoff workspace nests under the workspace that created it and folds away", async ({
   page,
 }) => {

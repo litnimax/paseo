@@ -19,7 +19,7 @@ import type { ProviderSnapshotManager } from "../provider-snapshot-manager.js";
 import { startCreatedAgentInitialPrompt } from "../agent-prompt.js";
 import { resolveCreateAgentTitles } from "../create-agent-title.js";
 import { resolveAgentPrompt, type ResolvedAgentPrompt } from "../prompt-attachments.js";
-import { normalizeClientMessageId, resolveClientMessageId } from "../../client-message-id.js";
+import { resolveClientMessageId } from "../../client-message-id.js";
 import { resolveRequiredProviderModel, type ResolvedProviderModel } from "../mcp-shared.js";
 import {
   inheritAgentBackground,
@@ -27,7 +27,10 @@ import {
   resolveCreateAgentIntent,
 } from "./intent.js";
 import { getOperatorIdFromLabels, OPERATOR_ID_LABEL } from "@getpaseo/protocol/agent-labels";
-import { getWorktreeProjectEnv } from "../../../utils/paseo-config-file.js";
+import {
+  getWorktreeProjectEnv,
+  type ProjectConfigStore,
+} from "../../../utils/paseo-config-file.js";
 import type { ProviderOptions, UploadedImage } from "@getpaseo/protocol/agent-types";
 import { foldFeatureValues, type LegacyFeatureValues } from "../option-controls.js";
 
@@ -46,6 +49,7 @@ export interface CreateAgentCommandDependencies {
   worktreesRoot?: string;
   terminalManager?: TerminalManager | null;
   providerSnapshotManager: Pick<ProviderSnapshotManager, "resolveCreateConfig">;
+  projectConfigStore: Pick<ProjectConfigStore, "read">;
   createPaseoWorktree?: CreatePaseoWorktreeWorkflowFn;
   // Mints a fresh directory workspace for a cwd and returns its id.
   ensureWorkspaceForCreate?: EnsureWorkspaceForCreate;
@@ -177,8 +181,9 @@ interface ResolvedCreateAgent {
 export async function resolveCreateAgentEnv(
   cwd: string,
   requestEnv: Record<string, string> | undefined,
+  projectConfigStore: Pick<ProjectConfigStore, "read">,
 ): Promise<Record<string, string> | undefined> {
-  const workspaceEnv = await getWorktreeProjectEnv(cwd);
+  const workspaceEnv = await getWorktreeProjectEnv({ cwd, projectConfigStore });
   if (Object.keys(workspaceEnv).length === 0 && !requestEnv) {
     return undefined;
   }
@@ -274,16 +279,19 @@ async function resolveSessionCreateAgent(
       logger: dependencies.logger,
     }));
   const hasPromptContent = Array.isArray(prompt) ? prompt.length > 0 : prompt.length > 0;
-  const clientMessageId = normalizeClientMessageId(input.clientMessageId);
-  const runOptions: AgentRunOptions | undefined =
-    input.outputSchema || clientMessageId
-      ? {
-          ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
-          ...(clientMessageId ? { clientMessageId } : {}),
-        }
-      : undefined;
+  // The first message is recorded under its id, with its images. Clients that send none (the
+  // CLI, plugins) get one here, as the app's own sends already carry one.
+  const clientMessageId = resolveClientMessageId(input.clientMessageId);
+  const runOptions: AgentRunOptions = {
+    ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
+    clientMessageId,
+  };
   const workspaceId = input.workspaceId;
-  const agentEnv = await resolveCreateAgentEnv(sessionConfig.cwd, input.env);
+  const agentEnv = await resolveCreateAgentEnv(
+    sessionConfig.cwd,
+    input.env,
+    dependencies.projectConfigStore,
+  );
 
   return {
     config: sessionConfig,
@@ -306,9 +314,7 @@ async function resolveSessionCreateAgent(
     runOptions,
     // Registration commits creation. First-turn failures belong to the created agent.
     promptFailure: "return-error",
-    promptLogger: dependencies.logger.child({
-      clientMessageId: resolveClientMessageId(input.clientMessageId),
-    }),
+    promptLogger: dependencies.logger.child({ clientMessageId }),
   };
 }
 
@@ -369,7 +375,11 @@ async function resolveMcpCreateAgent(
   });
 
   const trimmedPrompt = input.initialPrompt?.trim() ?? "";
-  const agentEnv = await resolveCreateAgentEnv(intent.cwd, input.env);
+  const agentEnv = await resolveCreateAgentEnv(
+    intent.cwd,
+    input.env,
+    dependencies.projectConfigStore,
+  );
   return {
     config: buildMcpSessionConfig({
       input,

@@ -58,6 +58,7 @@ interface DraftStoreActions {
     draftKey: string;
     update: (currentText: string) => string;
   }) => Promise<void>;
+  restoreDraftInputIfEmpty: (input: { draftKey: string; draft: DraftInput }) => boolean;
   /** Saves what `update` makes of the current input; an emptied input abandons the draft. */
   updateDraftInput: (input: {
     draftKey: string;
@@ -387,8 +388,22 @@ export const useDraftStore = create<DraftStore>()(
 
       updateDraftText: async ({ draftKey, update }) => {
         await get().hydrateDraftInput({ draftKey });
+        get().flushDraftText(draftKey);
         const current = get().getDraftInput(draftKey)?.text ?? "";
         get().replaceDraftText({ draftKey, text: update(current) });
+      },
+
+      restoreDraftInputIfEmpty: ({ draftKey, draft }) => {
+        get().flushDraftText(draftKey);
+        const store = get();
+        const record = store.drafts[draftKey];
+        if (record?.lifecycle === "active") {
+          const current = toDraftInputIfReady(record);
+          if (!current || hasDraftContent(current)) return false;
+        }
+        if (!hasDraftContent(draft)) return false;
+        store.saveDraftInput({ draftKey, draft });
+        return true;
       },
 
       updateDraftInput: ({ draftKey, update }) => {

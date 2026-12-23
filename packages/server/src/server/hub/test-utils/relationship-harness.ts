@@ -11,6 +11,7 @@ import pino from "pino";
 import { WebSocket } from "ws";
 import { Client as McpSdkClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createTestProjectConfigStore } from "../../../test-utils/project-config-store.js";
 import type {
   AgentSnapshotPayload,
   HubExecutionAgentCreateResponse,
@@ -1751,6 +1752,7 @@ export class HubRelationshipHarness {
             agentManager: manager,
             agentStorage: storage,
             logger: pino({ level: "silent" }),
+            projectConfigStore: createTestProjectConfigStore(),
             providerSnapshotManager: providerCatalog,
           },
           input,

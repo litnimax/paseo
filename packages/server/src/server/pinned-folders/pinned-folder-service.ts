@@ -4,6 +4,7 @@ import {
   PinnedFolderChangeError,
   PinnedFoldersDocumentSchema,
   applyPinnedFolderChange,
+  forgetFiledProject,
   forgetPinnedWorkspace,
   repairPinnedFoldersDocument,
   type PinnedFolderChange,
@@ -22,11 +23,14 @@ export interface PinnedFolderServiceOptions {
    * unpin that clears it cannot pass each other. Without it every workspace id is accepted.
    */
   isWorkspacePinned?: (workspaceId: string) => Promise<boolean>;
+  /** Whether the project exists and is not archived. Without it every project id is accepted. */
+  isProjectActive?: (projectId: string) => Promise<boolean>;
   writeDocument?: (filePath: string, document: PinnedFoldersDocument) => Promise<void>;
 }
 
 /**
- * The host's copy of the Pinned folder tree and where its pins are filed. One small JSON
+ * The host's copy of the sidebar folder trees: Pinned, with where its pins are filed, and
+ * Workspaces, with where its projects are filed. One small JSON
  * document, written whole and atomically, so there is no cross-file transaction to recover: a
  * crash leaves either the old document or the new one.
  */
@@ -38,6 +42,7 @@ export class PinnedFolderService {
   private readonly listeners = new Set<PinnedFoldersListener>();
 
   private readonly isWorkspacePinned: PinnedFolderServiceOptions["isWorkspacePinned"];
+  private readonly isProjectActive: PinnedFolderServiceOptions["isProjectActive"];
   private readonly writeDocument: NonNullable<PinnedFolderServiceOptions["writeDocument"]>;
 
   constructor(
@@ -45,6 +50,7 @@ export class PinnedFolderService {
     options: PinnedFolderServiceOptions = {},
   ) {
     this.isWorkspacePinned = options.isWorkspacePinned;
+    this.isProjectActive = options.isProjectActive;
     this.writeDocument = options.writeDocument ?? writeJsonFileAtomic;
   }
 
@@ -80,6 +86,14 @@ export class PinnedFolderService {
           `Workspace ${change.workspaceId} is not pinned`,
         );
       }
+      if (
+        change.kind === "project_assign" &&
+        change.folderId !== null &&
+        this.isProjectActive &&
+        !(await this.isProjectActive(change.projectId))
+      ) {
+        throw new PinnedFolderChangeError("unknown_project", `Unknown project ${change.projectId}`);
+      }
       return applyPinnedFolderChange(document, change);
     });
   }
@@ -90,6 +104,20 @@ export class PinnedFolderService {
    */
   forgetWorkspace(workspaceId: string): Promise<PinnedFoldersDocument> {
     return this.commit((document) => forgetPinnedWorkspace(document, workspaceId));
+  }
+
+  /** A removed or archived project leaves its folder under Workspaces. */
+  forgetProject(projectId: string): Promise<PinnedFoldersDocument> {
+    return this.commit((document) => forgetFiledProject(document, projectId));
+  }
+
+  /** Drops the filing of every project `isActive` rejects. Run once at startup. */
+  retainProjects(isActive: (projectId: string) => boolean): Promise<PinnedFoldersDocument> {
+    return this.commit((document) =>
+      Object.keys(document.projectAssignments ?? {})
+        .filter((projectId) => !isActive(projectId))
+        .reduce(forgetFiledProject, document),
+    );
   }
 
   /** Drops the filing of every workspace `isPinned` rejects. Run once at startup. */

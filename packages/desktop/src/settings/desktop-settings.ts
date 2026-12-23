@@ -2,9 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { z } from "zod";
-
-import type { AppReleaseChannel } from "../features/auto-updater.js";
+import type { AppReleaseChannel } from "../features/app-update-types.js";
 
 export type DesktopUpdateMode = "automatic" | "notify" | "off";
 
@@ -53,88 +51,106 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
 
 const DESKTOP_SETTINGS_FILENAME = "desktop-settings.json";
 
-// Beta was retired for Nightly. A stored "beta" falls back to Stable, so former
-// Beta users stay on Stable until they choose Nightly.
-const ReleaseChannelSchema = z.enum(["stable", "nightly"]);
-const UpdateModeSchema = z.enum(["automatic", "notify", "off"]);
+interface StoredDesktopSettings extends DesktopSettings {
+  [key: string]: unknown;
+}
 
-// COMPAT(updatesCheckAutomatically): this fork stored the update switch as
-// updates.checkAutomatically before upstream replaced it with the three-way updates.mode.
-// Without this, a stored `false` would read back as "automatic" and turn checks on again.
-// Remove after 2027-05-30.
-const UpdatesSchema = z
-  .looseObject({
-    mode: UpdateModeSchema.optional().catch(undefined),
-    checkAutomatically: z.boolean().optional().catch(undefined),
-  })
-  .transform((updates): DesktopSettings["updates"] => ({
-    mode:
-      updates.mode ??
-      (updates.checkAutomatically === false ? "off" : DEFAULT_DESKTOP_SETTINGS.updates.mode),
-    checkAutomatically:
-      updates.checkAutomatically ?? DEFAULT_DESKTOP_SETTINGS.updates.checkAutomatically,
-  }))
-  .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.updates }));
-
-const NotificationsSchema = z
-  .looseObject({
-    playSound: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.notifications.playSound),
-  })
-  .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.notifications }));
-
-const DaemonSchema = z
-  .looseObject({
-    manageBuiltInDaemon: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.daemon.manageBuiltInDaemon),
-    keepRunningAfterQuit: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.daemon.keepRunningAfterQuit),
-  })
-  .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.daemon }));
-
-const DesktopSettingsSchema = z
-  .looseObject({
-    releaseChannel: ReleaseChannelSchema.catch(DEFAULT_DESKTOP_SETTINGS.releaseChannel),
-    updates: UpdatesSchema,
-    notifications: NotificationsSchema,
-    daemon: DaemonSchema,
-  })
-  .catch(() => buildDefaultSettings());
-
-const MigrationsSchema = z
-  .looseObject({
-    legacyRendererSettingsImported: z.boolean().catch(false),
-    daemonStopOnQuitDefaultApplied: z.boolean().catch(false),
-  })
-  .catch(() => ({
-    legacyRendererSettingsImported: false,
-    daemonStopOnQuitDefaultApplied: false,
-  }));
-
-const PersistedDocumentSchema = z
-  .looseObject({
-    version: z.literal(1).catch(1),
-    settings: DesktopSettingsSchema,
-    migrations: MigrationsSchema,
-  })
-  .catch(() => buildDefaultDocument());
-
-type StoredDesktopSettings = z.output<typeof DesktopSettingsSchema>;
-type PersistedDesktopSettingsDocument = z.output<typeof PersistedDocumentSchema>;
+interface PersistedDesktopSettingsDocument {
+  version: 1;
+  settings: StoredDesktopSettings;
+  migrations: {
+    legacyRendererSettingsImported: boolean;
+    daemonStopOnQuitDefaultApplied: boolean;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// Beta was retired for Nightly. A stored "beta" falls back to Stable, so former
+// Beta users stay on Stable until they choose Nightly.
 function coerceReleaseChannel(value: unknown): AppReleaseChannel | null {
-  const result = ReleaseChannelSchema.safeParse(value);
-  return result.success ? result.data : null;
+  return value === "stable" || value === "nightly" ? value : null;
 }
 
 function coerceUpdateMode(value: unknown): DesktopUpdateMode | null {
-  const result = UpdateModeSchema.safeParse(value);
-  return result.success ? result.data : null;
+  return value === "automatic" || value === "notify" || value === "off" ? value : null;
 }
 
 function coerceBoolean(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
+}
+
+function parseStoredSettings(raw: unknown): StoredDesktopSettings {
+  if (!isRecord(raw)) return buildDefaultSettings();
+  const rawUpdates = isRecord(raw.updates) ? raw.updates : undefined;
+  const rawNotifications = isRecord(raw.notifications) ? raw.notifications : undefined;
+  const rawDaemon = isRecord(raw.daemon) ? raw.daemon : undefined;
+  const releaseChannel =
+    coerceReleaseChannel(raw.releaseChannel) ?? DEFAULT_DESKTOP_SETTINGS.releaseChannel;
+  const checkAutomatically =
+    coerceBoolean(rawUpdates?.checkAutomatically) ??
+    DEFAULT_DESKTOP_SETTINGS.updates.checkAutomatically;
+  // COMPAT(updatesCheckAutomatically): honor the fork's opt-out when no valid mode was stored.
+  // Remove after 2027-05-30.
+  const updateMode =
+    coerceUpdateMode(rawUpdates?.mode) ??
+    (checkAutomatically ? DEFAULT_DESKTOP_SETTINGS.updates.mode : "off");
+  const playSound =
+    (rawNotifications ? coerceBoolean(rawNotifications.playSound) : null) ??
+    DEFAULT_DESKTOP_SETTINGS.notifications.playSound;
+  const manageBuiltInDaemon =
+    (rawDaemon ? coerceBoolean(rawDaemon.manageBuiltInDaemon) : null) ??
+    DEFAULT_DESKTOP_SETTINGS.daemon.manageBuiltInDaemon;
+  const keepRunningAfterQuit =
+    (rawDaemon ? coerceBoolean(rawDaemon.keepRunningAfterQuit) : null) ??
+    DEFAULT_DESKTOP_SETTINGS.daemon.keepRunningAfterQuit;
+
+  return {
+    ...raw,
+    releaseChannel,
+    updates: {
+      ...rawUpdates,
+      mode: updateMode,
+      checkAutomatically,
+    },
+    notifications: {
+      ...rawNotifications,
+      playSound,
+    },
+    daemon: {
+      ...rawDaemon,
+      manageBuiltInDaemon,
+      keepRunningAfterQuit,
+    },
+  };
+}
+
+function parseMigrations(raw: unknown): PersistedDesktopSettingsDocument["migrations"] {
+  if (!isRecord(raw)) {
+    return {
+      legacyRendererSettingsImported: false,
+      daemonStopOnQuitDefaultApplied: false,
+    };
+  }
+  return {
+    ...raw,
+    legacyRendererSettingsImported: coerceBoolean(raw.legacyRendererSettingsImported) ?? false,
+    daemonStopOnQuitDefaultApplied: coerceBoolean(raw.daemonStopOnQuitDefaultApplied) ?? false,
+  };
+}
+
+function parsePersistedDocument(raw: unknown): PersistedDesktopSettingsDocument {
+  if (!isRecord(raw)) return buildDefaultDocument();
+  return {
+    ...raw,
+    version: 1,
+    settings: parseStoredSettings(raw.settings),
+    migrations: parseMigrations(raw.migrations),
+  };
 }
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
@@ -192,19 +208,16 @@ function coerceDesktopSettingsPatch(input: unknown): DesktopSettingsPatch {
     if (mode) {
       patch.updates = { ...patch.updates, mode };
     }
+    const checkAutomatically = coerceBoolean(input.updates.checkAutomatically);
+    if (checkAutomatically !== null) {
+      patch.updates = { ...patch.updates, checkAutomatically };
+    }
   }
 
   if (isRecord(input.notifications)) {
     const playSound = coerceBoolean(input.notifications.playSound);
     if (playSound !== null) {
       patch.notifications = { playSound };
-    }
-  }
-
-  if (isRecord(input.updates)) {
-    const checkAutomatically = coerceBoolean(input.updates.checkAutomatically);
-    if (checkAutomatically !== null) {
-      patch.updates = { ...patch.updates, checkAutomatically };
     }
   }
 
@@ -316,7 +329,7 @@ export function createDesktopSettingsStore({
     let document: PersistedDesktopSettingsDocument;
     try {
       const raw = await readFile(filePath, "utf8");
-      document = PersistedDocumentSchema.parse(JSON.parse(raw));
+      document = parsePersistedDocument(JSON.parse(raw));
     } catch (error) {
       if (!recoverUnreadable && (!isNodeError(error) || error.code !== "ENOENT")) {
         throw error;
