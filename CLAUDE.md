@@ -127,6 +127,10 @@ Merge normal PRs into `main`, including while a beta soaks or a release is being
 release builds in a short-lived release workspace from `origin/main` or a release tag; see
 [release base and source](docs/release.md#release-base-and-source).
 
+## Fork maintenance
+
+- When merging or rebasing upstream changes into `litnimax/paseo`, keep `.github/workflows/deploy-website.yml` deleted and omit any replacement workflow that deploys `paseo.sh`. The upstream repository owns the public website deployment.
+
 ## Critical rules
 
 - **NEVER restart the main Paseo daemon on port 6767 without permission** — it manages all running agents. If you're an agent, restarting it kills your own process.
